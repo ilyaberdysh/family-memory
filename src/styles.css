@@ -994,3 +994,6 @@ button.tool-chip:active { transform: scale(0.97); }
 @media (max-width: 640px) {
   .admin-row > span[data-label]::before { content: attr(data-label) " "; color: var(--text-3); font-size: 12px; }
 }
+
+.sources-honest { flex-direction: column; gap: 4px; text-align: center; }
+.sources-honest > span { color: var(--text-3); }

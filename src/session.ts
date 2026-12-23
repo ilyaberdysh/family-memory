@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, UNAUTHORIZED_EVENT } from './api';
+import { resetGreeting } from './greetings';
 
 export type User = { id: string; email: string; name: string | null; role: 'user' | 'admin' };
 export type Totals = { requests: number; inputTokens: number; cachedInputTokens: number; outputTokens: number; costUsd: number };
@@ -41,6 +42,7 @@ export function useSession(): Session {
 
   const signIn = useCallback<Session['signIn']>(async (mode, form) => {
     await api(mode === 'login' ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body: form });
+    resetGreeting();
     await refresh();
   }, [refresh]);
 
