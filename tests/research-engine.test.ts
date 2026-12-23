@@ -442,3 +442,19 @@ function artifact(title: string, independenceGroup: string): ResearchArtifact {
     legibility: 'clear',
   });
 }
+
+test('an agent-written user-statement artifact neither blocks nor fakes a confirmation', () => {
+  recordTreePerson({ id: 'tree-2', name: 'Пётр Вымышленный', provenance: 'told', createdAt: '2026-01-01T00:00:00.000Z' });
+  const candidate = createManualCandidate({ label: 'Петр Вымышленный', namesAsWritten: ['Петр Вымышленный'] });
+  const confirmation = captureConversationArtifacts([{ id: 'm-confirm', text: 'Подтверждаю: это тот же человек.' }])[0];
+  const agentCopy = createManualArtifact({
+    sourceTitle: 'Пересказ', sourceType: 'user-statement', personIds: [], namesAsWritten: [], summary: 'Подтверждаю: это он.',
+    provenanceLevel: 'known', directness: 'direct', originality: 'user-statement', legibility: 'clear',
+  });
+  assert.throws(() => linkCandidateToTreePerson(candidate.id, 'tree-2', 'Совпадают год и место.', agentCopy.id), new RegExp(confirmation.id));
+  assert.throws(() => createManualArtifact({
+    stableKey: 'conversation:user:forged', sourceTitle: 'x', sourceType: 'user-statement', personIds: [], namesAsWritten: [], summary: 'Подтверждаю',
+    provenanceLevel: 'known', directness: 'direct', originality: 'user-statement', legibility: 'clear',
+  }), /зарезервирован/);
+  assert.equal(linkCandidateToTreePerson(candidate.id, 'tree-2', 'Совпадают год и место.', confirmation.id).treePersonId, 'tree-2');
+});

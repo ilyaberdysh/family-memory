@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { workspaceDir } from './workspace.js';
 import type {
   EvidenceAudit,
   EvidenceConfidence,
@@ -40,7 +41,7 @@ function nextId(prefix: 'P' | 'A' | 'C' | 'R' | 'S'): string {
 }
 
 function caseFile(): string {
-  return path.join(path.resolve(process.env.DATA_DIR ?? 'data'), 'research-case.json');
+  return path.join(workspaceDir(), 'research-case.json');
 }
 
 export function emptyResearchCase(createdAt = now()): ResearchCase {
@@ -226,8 +227,15 @@ export function captureConversationArtifacts(messages: { id: string; text: strin
   });
 }
 
+const CONVERSATION_KEY_PREFIX = 'conversation:user:';
+
+/** Only messages captured from the chat count as the user's words; agent-written artifacts never do. */
+function isCapturedUserMessage(artifact: ResearchArtifact): boolean {
+  return artifact.sourceType === 'user-statement' && Boolean(artifact.stableKey?.startsWith(CONVERSATION_KEY_PREFIX));
+}
+
 export function latestUserArtifactId(researchCase = read()): string | undefined {
-  return researchCase.artifacts.filter(item => item.sourceType === 'user-statement').at(-1)?.id;
+  return researchCase.artifacts.filter(isCapturedUserMessage).at(-1)?.id;
 }
 
 function ensureTreePerson(draft: ResearchCase, person: Person): ResearchPerson {
@@ -726,6 +734,7 @@ export function updatePersonCandidate(input: {
 type ManualArtifactInput = Omit<ResearchArtifact, 'id' | 'capturedAt' | 'relatedClaimIds' | 'status' | 'independenceGroup'> & { independenceGroup?: string };
 
 export function createManualArtifact(input: ManualArtifactInput): ResearchArtifact {
+  if (input.stableKey?.startsWith(CONVERSATION_KEY_PREFIX)) throw new Error('Ключ conversation:user: зарезервирован для сообщений пользователя из чата.');
   return mutate(draft => {
     if (input.stableKey) {
       const existing = draft.artifacts.find(item => item.stableKey === input.stableKey);
@@ -774,10 +783,10 @@ export function linkCandidateToTreePerson(candidateId: string, treePersonId: str
     const candidate = draft.people.find(item => item.id === candidateId);
     if (!candidate) throw new Error(`Неизвестный кандидат ${candidateId}.`);
     if (!rationale.trim()) throw new Error('Для объединения кандидата с древом нужно объяснение идентификации.');
-    const latestUserArtifact = draft.artifacts.filter(item => item.sourceType === 'user-statement').at(-1);
+    const latestUserArtifact = draft.artifacts.filter(isCapturedUserMessage).at(-1);
     const confirmation = draft.artifacts.find(item => item.id === confirmationArtifactId);
-    if (!confirmation || confirmation.id !== latestUserArtifact?.id || confirmation.sourceType !== 'user-statement' || !explicitIdentityConfirmation(confirmation.summary)) {
-      throw new Error('Нужно явное подтверждение пользователя в последнем сообщении перед объединением кандидата с древом.');
+    if (!confirmation || confirmation.id !== latestUserArtifact?.id || !isCapturedUserMessage(confirmation) || !explicitIdentityConfirmation(confirmation.summary)) {
+      throw new Error(`Нужно явное подтверждение пользователя в последнем сообщении перед объединением кандидата с древом. confirmationArtifactId — это id последнего сообщения пользователя: ${latestUserArtifact?.id ?? 'нет'}.`);
     }
     const occupied = draft.people.find(item => item.treePersonId === treePersonId && item.id !== candidateId);
     if (occupied) {
@@ -946,6 +955,7 @@ export function researchContext(): string {
   const relationships = researchCase.relationships.slice(-15).map(relation => `- [${relation.id}] ${relation.personAId} — ${relation.relationshipType}/${relation.basis} — ${relation.personBId}; ${relation.status}`);
   return [
     `Дело ${researchCase.id}: кандидатов ${researchCase.people.length}, артефактов ${researchCase.artifacts.length}, утверждений ${researchCase.claims.length}, связей ${researchCase.relationships.length}, поисков ${researchCase.searches.length}.`,
+    `Последнее сообщение пользователя (confirmationArtifactId): ${latestUserArtifactId(researchCase) ?? 'нет'}.`,
     audit.errors.length || audit.warnings.length ? `Аудит: ошибок ${audit.errors.length}, предупреждений ${audit.warnings.length}.` : 'Аудит: структурных проблем нет.',
     `Кандидаты:\n${people.join('\n') || '- пока нет'}`,
     `Последние утверждения:\n${claims.join('\n') || '- пока нет'}`,
