@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { ArrowRight } from 'lucide-react';
@@ -9,6 +9,7 @@ import { isToolPart, ToolChip, type ToolPart } from './ToolChip';
 import { isResearchPart, ResearchCard } from './FindingsCard';
 import { plural } from '../plural';
 import { APP_HEADERS } from '../api';
+import { pickGreeting } from '../greetings';
 
 /** Conversations are kept per account, so a shared browser does not show another user's chat. */
 const storageKey = (userId: string) => `roots.conversation.${userId}`;
@@ -68,6 +69,9 @@ export function AgentView({ userId, tree, onTreeChanged, onOpenTree, onActiveCha
     onFinish: () => onTurnFinished(),
     onError: () => onTurnFinished(),
   });
+  const [greeting] = useState(() => pickGreeting());
+  const live = SOURCES.filter(source => source.status === 'live');
+  const linked = SOURCES.filter(source => source.status === 'link');
   const composer = useRef<ComposerHandle>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const busy = status === 'submitted' || status === 'streaming';
@@ -97,10 +101,8 @@ export function AgentView({ userId, tree, onTreeChanged, onOpenTree, onActiveCha
     return (
       <section className="welcome">
         <p className="eyebrow">Семейный исследователь</p>
-        <h1 className="display">С кого начнём?</h1>
-        <p className="lede">
-          Расскажите, что знаете: фамилию, имя прадеда, откуда семья родом. Я подскажу, где искать, и соберу древо.
-        </p>
+        <h1 className="display">{greeting.title}</h1>
+        <p className="lede">{greeting.lede}</p>
         <Composer ref={composer} onSend={send} busy={busy} autoFocus placeholder="Например: моя фамилия Соколов, дед родом из-под Твери…" />
         <div className="suggestions">
           {SUGGESTIONS.map(text => (
@@ -109,9 +111,9 @@ export function AgentView({ userId, tree, onTreeChanged, onOpenTree, onActiveCha
             </button>
           ))}
         </div>
-        <div className="sources-line" aria-label="Источники">
-          <span>Будем искать в</span>
-          {SOURCES.filter(source => source.status !== 'paused').slice(0, 5).map(source => <b key={source.name}>{source.name}</b>)}
+        <div className="sources-line sources-honest" aria-label="Источники">
+          <span>Сам ищу в {live.map(source => <b key={source.name}>{source.name}</b>)}</span>
+          <span>Ссылки для поиска: {linked.map((source, index) => <span key={source.name}>{index > 0 && ', '}<b>{source.name}</b></span>)}</span>
         </div>
       </section>
     );
