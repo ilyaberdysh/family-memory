@@ -25,6 +25,7 @@ export function layoutTree(tree: Tree, selectedId: string | null): { nodes: Node
   }
 
   const unions = new Map<string, { parents: string[]; provenance: Provenance }>();
+  const unionsWithChildren = new Set<string>();
   const edges: Edge[] = [];
   const style = (provenance: Provenance) => (provenance === 'hypothesis' ? 'hypothesis' : provenance === 'document' ? 'document' : 'told');
   const addEdge = (source: string, target: string, provenance: Provenance) => {
@@ -44,7 +45,11 @@ export function layoutTree(tree: Tree, selectedId: string | null): { nodes: Node
   for (const [childId, parents] of parentsOf) {
     const provenance = parents.some(p => p.provenance === 'hypothesis') ? 'hypothesis' : parents[0].provenance;
     if (parents.length === 1) addEdge(parents[0].id, childId, provenance);
-    else addEdge(unionFor(parents.map(p => p.id), provenance), childId, provenance);
+    else {
+      const union = unionFor(parents.map(p => p.id), provenance);
+      unionsWithChildren.add(union);
+      addEdge(union, childId, provenance);
+    }
   }
   for (const r of tree.relations) {
     if (r.type === 'spouse') unionFor([r.fromId, r.toId], r.provenance);
@@ -61,8 +66,15 @@ export function layoutTree(tree: Tree, selectedId: string | null): { nodes: Node
       data: { person, selected: person.id === selectedId } satisfies PersonNodeData,
     };
   });
-  for (const key of unions.keys()) {
-    const { x, y } = graph.node(key);
+  for (const [key, union] of unions) {
+    let { x, y } = graph.node(key);
+    // A couple without shared children gets a short bracket under the cards, not a line into an empty rank.
+    if (!unionsWithChildren.has(key)) {
+      const parents = union.parents.map(id => graph.node(id));
+      x = parents.reduce((sum, node) => sum + node.x, 0) / parents.length;
+      y = Math.max(...parents.map(node => node.y)) + CARD.height / 2 + 28;
+      for (const edge of edges) if (edge.target === key) Object.assign(edge, { pathOptions: { offset: 4, borderRadius: 8 } });
+    }
     nodes.push({ id: key, type: 'union', position: { x: x - UNION / 2, y: y - UNION / 2 }, data: {}, selectable: false, draggable: false });
   }
   return { nodes, edges };

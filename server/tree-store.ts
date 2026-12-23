@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Person, Relation, Tree, TreeState } from '../shared/types.js';
+import { workspaceDir } from './workspace.js';
 
 /**
- * Local single-user store: one JSON file with the tree and an undo stack.
- * Enough for the local stand; moves to Postgres once accounts exist.
+ * One JSON file per user workspace with the tree and an undo stack.
  */
 type File = Tree & { history: { label: string; before: Tree }[] };
 export type TreeStoreSnapshot = { exists: boolean; content?: string };
@@ -13,7 +13,7 @@ export type TreeStoreSnapshot = { exists: boolean; content?: string };
 const HISTORY_LIMIT = 100;
 
 function filePath(): string {
-  return path.join(path.resolve(process.env.DATA_DIR ?? 'data'), 'tree.json');
+  return path.join(workspaceDir(), 'tree.json');
 }
 
 function read(): File {

@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TreeState } from '../shared/types';
+import { api } from './api';
 
 const EMPTY: TreeState = { people: [], relations: [], canUndo: false };
 
-async function call(path: string, method = 'GET'): Promise<TreeState> {
-  const response = await fetch(path, { method });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? 'Не удалось обновить древо.');
-  return body as TreeState;
+function call(path: string, method = 'GET'): Promise<TreeState> {
+  return api<TreeState>(path, { method });
 }
 
 export type TreeApi = {

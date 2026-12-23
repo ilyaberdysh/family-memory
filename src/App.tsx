@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Images, MessageCircle, Network, SquarePen } from 'lucide-react';
 import { AgentView, clearConversation } from './components/AgentView';
+import { AccountMenu } from './components/AccountMenu';
+import { AdminView } from './components/AdminView';
 import { AlbumView } from './components/AlbumView';
+import { AuthView } from './components/AuthView';
 import { Logo } from './components/Logo';
 import { TreeView } from './components/TreeView';
 import { useModelStatus } from './model-status';
+import { useSession, type Account } from './session';
 import { useTree } from './tree-state';
 
-export type Tab = 'agent' | 'tree' | 'album';
+export type Tab = 'agent' | 'tree' | 'album' | 'admin';
 
 const TABS: { id: Tab; label: string; icon: typeof Network }[] = [
   { id: 'agent', label: 'Агент', icon: MessageCircle },
@@ -17,11 +21,33 @@ const TABS: { id: Tab; label: string; icon: typeof Network }[] = [
 
 function tabFromHash(): Tab {
   const hash = window.location.hash.slice(1);
-  return TABS.some(tab => tab.id === hash) ? (hash as Tab) : 'agent';
+  return hash === 'admin' || TABS.some(tab => tab.id === hash) ? (hash as Tab) : 'agent';
 }
 
 export function App() {
-  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const session = useSession();
+  if (session.status === 'loading') return <div className="app" />;
+  if (session.status === 'error') {
+    return (
+      <main className="auth">
+        <div className="auth-card">
+          <h1>Сервер недоступен</h1>
+          <p className="auth-lede">Не получилось связаться с сервером. Проверьте интернет и повторите.</p>
+          <button className="primary-button auth-submit" onClick={() => void session.refresh()}>Повторить</button>
+        </div>
+      </main>
+    );
+  }
+  if (!session.account) return <AuthView signIn={session.signIn} />;
+  return <Shell key={session.account.user.id} account={session.account} onRefreshAccount={session.refresh} onSignOut={session.signOut} />;
+}
+
+type ShellProps = { account: Account; onRefreshAccount: () => Promise<void>; onSignOut: () => Promise<void> };
+
+function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
+  const userId = account.user.id;
+  const [requestedTab, setTab] = useState<Tab>(tabFromHash);
+  const tab: Tab = requestedTab === 'admin' && account.user.role !== 'admin' ? 'agent' : requestedTab;
   const [scrolled, setScrolled] = useState(false);
   const [conversationKey, setConversationKey] = useState(0);
   const [hasConversation, setHasConversation] = useState(false);
@@ -46,7 +72,8 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const index = TABS.findIndex(item => item.id === tab);
+  const index = Math.max(0, TABS.findIndex(item => item.id === tab));
+  const showAdmin = tab === 'admin';
 
   return (
     <div className="app">
@@ -57,9 +84,9 @@ export function App() {
         </a>
 
         <nav className="segmented" role="tablist" aria-label="Разделы" style={{ '--index': index } as React.CSSProperties}>
-          <span className="segmented-thumb" aria-hidden />
+          {!showAdmin && <span className="segmented-thumb" aria-hidden />}
           {TABS.map(({ id, label, icon: Icon }) => (
-            <button key={id} className="segment" role="tab" aria-selected={tab === id} onClick={() => go(id)}>
+            <button key={id} className="segment" role="tab" aria-selected={!showAdmin && tab === id} onClick={() => go(id)}>
               <Icon aria-hidden />
               {label}
               {id === 'tree' && treeApi.tree.people.length > 0 && <span className="count">{treeApi.tree.people.length}</span>}
@@ -69,11 +96,12 @@ export function App() {
 
         <div className="header-end">
           {tab === 'agent' && hasConversation && (
-            <button className="ghost-button" onClick={() => { clearConversation(); setConversationKey(key => key + 1); }} title="Новый разговор">
+            <button className="ghost-button" onClick={() => { clearConversation(userId); setConversationKey(key => key + 1); }} title="Новый разговор">
               <SquarePen aria-hidden />
               <span className="label">Новый разговор</span>
             </button>
           )}
+          <AccountMenu account={account} onSignOut={() => { clearConversation(userId); void onSignOut(); }} onOpenAdmin={() => go('admin')} onOpen={() => void onRefreshAccount()} />
           <span
             className="status-dot"
             data-ready={model === null ? undefined : model.ready}
@@ -83,9 +111,10 @@ export function App() {
       </header>
 
       <main className="main">
-        {tab === 'agent' && <AgentView key={conversationKey} tree={treeApi.tree} onTreeChanged={refreshTree} onOpenTree={() => go('tree')} onActiveChange={setHasConversation} />}
+        {tab === 'agent' && <AgentView key={conversationKey} userId={userId} tree={treeApi.tree} onTreeChanged={refreshTree} onOpenTree={() => go('tree')} onActiveChange={setHasConversation} onTurnFinished={() => void onRefreshAccount()} />}
         {tab === 'tree' && <TreeView api={treeApi} onStart={() => go('agent')} />}
         {tab === 'album' && <AlbumView />}
+        {showAdmin && <AdminView />}
       </main>
     </div>
   );

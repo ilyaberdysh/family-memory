@@ -13,7 +13,7 @@ RUN npx playwright install --with-deps chromium
 COPY . .
 RUN npm run build
 
-# The tree lives in DATA_DIR; mount a persistent volume there.
+# Accounts (roots.sqlite) and per-user trees live in DATA_DIR; mount a persistent volume there.
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4317 DATA_DIR=/data
 VOLUME /data
 EXPOSE 4317

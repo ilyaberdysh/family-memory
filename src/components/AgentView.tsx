@@ -8,8 +8,10 @@ import { Markdown } from './Markdown';
 import { isToolPart, ToolChip, type ToolPart } from './ToolChip';
 import { isResearchPart, ResearchCard } from './FindingsCard';
 import { plural } from '../plural';
+import { APP_HEADERS } from '../api';
 
-const STORAGE_KEY = 'roots.conversation';
+/** Conversations are kept per account, so a shared browser does not show another user's chat. */
+const storageKey = (userId: string) => `roots.conversation.${userId}`;
 
 const SUGGESTIONS = [
   'Моя фамилия — ',
@@ -30,17 +32,20 @@ export const SOURCES: { name: string; note: string; status: SourceStatus }[] = [
   { name: 'ГИС УИАД', note: 'каталоги государственных архивов', status: 'soon' },
 ];
 
-function loadMessages(): UIMessage[] {
+function loadMessages(userId: string): UIMessage[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey(userId));
     return raw ? (JSON.parse(raw) as UIMessage[]) : [];
   } catch {
     return [];
   }
 }
 
-export function clearConversation() {
-  try { localStorage.removeItem(STORAGE_KEY); } catch { /* storage unavailable */ }
+export function clearConversation(userId: string) {
+  try {
+    localStorage.removeItem(storageKey(userId));
+    localStorage.removeItem('roots.conversation');
+  } catch { /* storage unavailable */ }
 }
 
 function textOf(message: UIMessage): string {
@@ -48,16 +53,20 @@ function textOf(message: UIMessage): string {
 }
 
 type Props = {
+  userId: string;
   tree: TreeState;
   onTreeChanged: () => void;
   onOpenTree: () => void;
   onActiveChange: (active: boolean) => void;
+  onTurnFinished: () => void;
 };
 
-export function AgentView({ tree, onTreeChanged, onOpenTree, onActiveChange }: Props) {
+export function AgentView({ userId, tree, onTreeChanged, onOpenTree, onActiveChange, onTurnFinished }: Props) {
   const { messages, sendMessage, status, error, regenerate, stop } = useChat({
-    messages: loadMessages(),
-    transport: new DefaultChatTransport({ api: '/api/chat' }),
+    messages: loadMessages(userId),
+    transport: new DefaultChatTransport({ api: '/api/chat', headers: APP_HEADERS, credentials: 'same-origin' }),
+    onFinish: () => onTurnFinished(),
+    onError: () => onTurnFinished(),
   });
   const composer = useRef<ComposerHandle>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -67,8 +76,8 @@ export function AgentView({ tree, onTreeChanged, onOpenTree, onActiveChange }: P
   useEffect(() => {
     onActiveChange(started);
     if (status === 'streaming' || status === 'submitted') return;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages)); } catch { /* storage unavailable */ }
-  }, [messages, status, started, onActiveChange]);
+    try { localStorage.setItem(storageKey(userId), JSON.stringify(messages)); } catch { /* storage unavailable */ }
+  }, [messages, status, started, onActiveChange, userId]);
 
   const toolOutputs = messages.reduce(
     (count, message) => count + message.parts.filter(part => isToolPart(part) && (part as { state: string }).state === 'output-available').length,
