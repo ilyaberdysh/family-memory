@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, Users } from 'lucide-react';
+import { Link2, LogOut, Users } from 'lucide-react';
 import type { Account } from '../session';
 
-type Props = { account: Account; onSignOut: () => void; onOpenAdmin: () => void; onOpen: () => void };
+type Props = { account: Account; onSignOut: () => void; onOpenAdmin: () => void; onOpenShares: () => void; onOpen: () => void };
 
-export function AccountMenu({ account, onSignOut, onOpenAdmin, onOpen }: Props) {
+export function AccountMenu({ account, onSignOut, onOpenAdmin, onOpenShares, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const { user, usage, limits } = account;
@@ -40,6 +40,9 @@ export function AccountMenu({ account, onSignOut, onOpenAdmin, onOpen }: Props) 
               : <span>Сообщений агенту сегодня: {usage.today.requests}</span>}
             {!account.agent.ok && <span className="account-limit">{account.agent.message}</span>}
           </div>
+          <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); onOpenShares(); }}>
+            <Link2 aria-hidden />Ссылки на древо
+          </button>
           {user.role === 'admin' && (
             <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); onOpenAdmin(); }}>
               <Users aria-hidden />Пользователи и расход

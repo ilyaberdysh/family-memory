@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { assertWritable } from './sync.js';
 import { workspaceDir } from './workspace.js';
 import type {
   EvidenceAudit,
@@ -92,6 +93,7 @@ function read(): ResearchCase {
 }
 
 function write(researchCase: ResearchCase): void {
+  assertWritable();
   const file = caseFile();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;

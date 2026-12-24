@@ -1,70 +1,211 @@
-import { Trash2, X } from 'lucide-react';
-import { PROVENANCE_LABEL, type Person, type TreeState } from '../../shared/types';
-import { lifespan } from '../tree-layout';
+import { useEffect, useState } from 'react';
+import { ArrowUpRight, FileText, Trash2, X } from 'lucide-react';
+import { PROVENANCE_LABEL, type Dossier, type EvidenceStatus, type Person } from '../../shared/types';
 
 type Props = {
   person: Person;
-  tree: TreeState;
+  loadDossier: (id: string) => Promise<Dossier>;
   onSelect: (id: string) => void;
   onClose: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 };
 
-export function PersonSheet({ person, tree, onSelect, onClose, onDelete }: Props) {
-  const byId = (id: string) => tree.people.find(p => p.id === id);
-  const parents = tree.relations.filter(r => r.type === 'parent' && r.toId === person.id).map(r => byId(r.fromId));
-  const children = tree.relations.filter(r => r.type === 'parent' && r.fromId === person.id).map(r => byId(r.toId));
-  const spouses = tree.relations.filter(r => r.type === 'spouse' && (r.fromId === person.id || r.toId === person.id))
-    .map(r => byId(r.fromId === person.id ? r.toId : r.fromId));
+export const STATUS_LABEL: Record<EvidenceStatus, string> = {
+  hypothesis: 'гипотеза',
+  'single-source': 'один источник',
+  corroborated: 'подтверждено',
+  'strongly-corroborated': 'надёжно',
+  contradicted: 'опровергнуто',
+  unresolved: 'не решено',
+};
+const CONFIDENCE_LABEL: Record<string, string> = { low: 'уверенность низкая', moderate: 'уверенность средняя', high: 'уверенность высокая' };
+const TASK_LABEL: Record<string, string> = { 'question-for-family': 'Спросить семью', 'check-yourself': 'Проверить самому', 'archive-request-draft': 'Запрос в архив' };
+const CONFLICT = /\[≠\]/;
 
-  const group = (title: string, people: (Person | undefined)[]) => {
-    const list = people.filter((p): p is Person => Boolean(p));
-    if (list.length === 0) return null;
-    return (
-      <div className="sheet-group">
-        <h3>{title}</h3>
-        {list.map(p => <button key={p.id} className="sheet-link" onClick={() => onSelect(p.id)}>{p.name}</button>)}
-      </div>
-    );
-  };
+export function PersonSheet({ person, loadDossier, onSelect, onClose, onDelete }: Props) {
+  const [dossier, setDossier] = useState<Dossier | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const life = lifespan(person);
+  useEffect(() => {
+    let live = true;
+    setDossier(null);
+    setError(null);
+    loadDossier(person.id).then(value => { if (live) setDossier(value); }).catch(failure => { if (live) setError((failure as Error).message); });
+    return () => { live = false; };
+  }, [person.id, loadDossier]);
+
   return (
-    <aside className="sheet" aria-label={person.name}>
+    <aside className="sheet dossier" aria-label={person.name}>
       <header className="sheet-head">
         <span className="badge" data-provenance={person.provenance}>{PROVENANCE_LABEL[person.provenance]}</span>
         <button className="icon-button" onClick={onClose} aria-label="Закрыть"><X aria-hidden /></button>
       </header>
-      <h2>{person.name}</h2>
-      {(life || person.birth?.place || person.death?.place) && (
-        <dl className="facts">
-          {person.birth && <><dt>Рождение</dt><dd>{[person.birth.year && `${person.birth.approximate ? 'около ' : ''}${person.birth.year}`, person.birth.place].filter(Boolean).join(', ')}</dd></>}
-          {person.death && <><dt>Смерть</dt><dd>{[person.death.year && `${person.death.approximate ? 'около ' : ''}${person.death.year}`, person.death.place].filter(Boolean).join(', ')}</dd></>}
-        </dl>
+      <h2>{dossier?.name ?? person.name}</h2>
+      {error && <p className="sheet-note">{error}</p>}
+      {!dossier && !error && <div className="dossier-loading" aria-label="Загружаем"><i /><i /><i /></div>}
+      {dossier && <DossierBody dossier={dossier} onSelect={onSelect} />}
+      {onDelete && (
+        <button className="danger-link" onClick={() => { if (confirm('Убрать «' + person.name + '» из древа? Это можно отменить.')) onDelete(); }}>
+          <Trash2 aria-hidden />Убрать из древа
+        </button>
       )}
-      {person.note && <p className="sheet-note">{person.note}</p>}
-      {person.source && (
-        <p className="sheet-source">
-          Источник: {/^https?:\/\//.test(person.source)
-            ? <a href={person.source} target="_blank" rel="noreferrer">{sourceLabel(person.source)} ↗</a>
-            : person.source}
-        </p>
-      )}
-      {group('Родители', parents)}
-      {group('Супруги', spouses)}
-      {group('Дети', children)}
-      <button className="danger-link" onClick={() => { if (confirm(`Убрать «${person.name}» из древа? Это можно отменить.`)) onDelete(); }}>
-        <Trash2 aria-hidden />Убрать из древа
-      </button>
     </aside>
   );
 }
 
-function sourceLabel(url: string): string {
-  try {
-    const host = new URL(url).hostname.replace(/^www\./, '');
-    return host === 'obd-memorial.ru' ? 'запись в ОБД «Мемориал»' : host;
-  } catch {
-    return url;
-  }
+function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: string) => void }) {
+  if (dossier.redacted) return <p className="sheet-note">Данные живых родственников по этой ссылке скрыты.</p>;
+  const variants = dossier.names.filter(name => name !== dossier.name);
+  const scans = dossier.artifacts.filter(artifact => artifact.mediaUrl);
+  const open = dossier.tasks.length + dossier.openQuestions.length;
+  return (
+    <>
+      {variants.length > 0 && (
+        <Section title="Имена и варианты">
+          <ul className="dossier-list plain">{variants.map(name => <li key={name}>{name}</li>)}</ul>
+        </Section>
+      )}
+
+      {(dossier.birth.length > 0 || dossier.death.length > 0 || dossier.places.length > 0) && (
+        <dl className="facts dossier-facts">
+          <Values title="Рождение" values={dossier.birth} />
+          <Values title="Смерть" values={dossier.death} />
+          <Values title="Места" values={dossier.places} />
+        </dl>
+      )}
+
+      {scans.length > 0 && (
+        <div className="scan-strip" aria-label="Сканы">
+          {scans.map(artifact => (
+            <a key={artifact.id} className="scan" href={artifact.mediaUrl} target="_blank" rel="noreferrer" title={artifact.sourceTitle}>
+              <img src={artifact.mediaUrl} alt={artifact.sourceTitle} loading="lazy" />
+              <span>{artifact.id}</span>
+            </a>
+          ))}
+        </div>
+      )}
+
+      {dossier.relations.length > 0 && (
+        <Section title="Связи" count={dossier.relations.length}>
+          <ul className="dossier-list">
+            {dossier.relations.map(relation => (
+              <li key={relation.id} className="relation-row">
+                <span className="relation-kind">{relation.label}</span>
+                {relation.otherTreePersonId
+                  ? <button className="relation-name" onClick={() => onSelect(relation.otherTreePersonId!)}>{relation.otherName}</button>
+                  : <span className="relation-name muted">{relation.otherName}</span>}
+                <Status status={relation.status} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {dossier.claims.length > 0 && (
+        <Section title="Утверждения" count={dossier.claims.length}>
+          <ul className="dossier-list">
+            {dossier.claims.map(claim => (
+              <li key={claim.id}>
+                <details className="claim">
+                  <summary>
+                    <span className="claim-text">{claim.claimText}</span>
+                    <span className="claim-meta"><Status status={claim.status} /><small>{CONFIDENCE_LABEL[claim.confidence]} · {claim.id}</small></span>
+                  </summary>
+                  {claim.rationale && <p>{claim.rationale}</p>}
+                  {claim.artifactIds.length > 0 && <p className="muted">Документы: {claim.artifactIds.join(', ')}</p>}
+                  {claim.nextAction && <p className="muted">Дальше: {claim.nextAction}</p>}
+                </details>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {dossier.artifacts.length > 0 && (
+        <Section title="Документы и источники" count={dossier.artifacts.length}>
+          <ul className="dossier-list">
+            {dossier.artifacts.map(artifact => (
+              <li key={artifact.id} className="artifact">
+                <div className="artifact-title">
+                  <FileText aria-hidden />
+                  <strong>{artifact.sourceTitle}</strong>
+                </div>
+                <p className="artifact-meta">
+                  {[artifact.id, artifact.sourceType, artifact.repositoryOrArchive].filter(Boolean).join(' · ')}
+                </p>
+                {artifact.archivalReference && <p className="artifact-ref">Шифр: {artifact.archivalReference}</p>}
+                <p className="artifact-meta">
+                  {[artifact.recordDateAsWritten && 'дата записи: ' + artifact.recordDateAsWritten, artifact.placeAsWritten, artifact.capturedAt && 'доступ: ' + artifact.capturedAt].filter(Boolean).join(' · ')}
+                </p>
+                {artifact.summary && <p className="artifact-summary">{artifact.summary}</p>}
+                {artifact.url && <a className="artifact-link" href={artifact.url} target="_blank" rel="noreferrer">Открыть источник <ArrowUpRight aria-hidden /></a>}
+                {!artifact.url && artifact.sourceUrlOrPath && <p className="artifact-meta">Где: {artifact.sourceUrlOrPath}</p>}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {open > 0 && (
+        <Section title="Открытые вопросы" count={open}>
+          <ul className="dossier-list">
+            {dossier.tasks.map(task => (
+              <li key={task.id} className="task">
+                <small>{TASK_LABEL[task.kind] ?? task.kind}</small>
+                <span>{task.text}</span>
+              </li>
+            ))}
+            {dossier.openQuestions.map(question => (
+              <li key={question.claimId} className="task">
+                <small>{STATUS_LABEL[question.status]} · {question.claimId}</small>
+                <span>{question.text}</span>
+                {question.nextAction && <span className="muted">Дальше: {question.nextAction}</span>}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {dossier.searches.total > 0 && (
+        <details className="sheet-group searches">
+          <summary><h3>Поиски · {dossier.searches.total}</h3></summary>
+          <ul className="dossier-list plain">
+            {dossier.searches.recent.map(search => (
+              <li key={search.id}><span className="muted">{search.sourceOrDomain}</span> — {search.query} <small>({search.resultStatus})</small></li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {dossier.notes && (
+        <details className="sheet-group">
+          <summary><h3>Заметки</h3></summary>
+          <p className="sheet-note pre">{dossier.notes}</p>
+        </details>
+      )}
+    </>
+  );
+}
+
+function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+  return (
+    <section className="sheet-group">
+      <h3>{title}{count !== undefined && <span className="count-muted"> · {count}</span>}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Values({ title, values }: { title: string; values: string[] }) {
+  if (!values.length) return null;
+  return (
+    <>
+      <dt>{title}</dt>
+      <dd>{values.map(value => <span key={value} className={CONFLICT.test(value) ? 'fact-line conflict' : 'fact-line'}>{value}</span>)}</dd>
+    </>
+  );
+}
+
+function Status({ status }: { status: EvidenceStatus }) {
+  return <span className="status-chip" data-status={status}>{STATUS_LABEL[status]}</span>;
 }

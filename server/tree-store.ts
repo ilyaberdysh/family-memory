@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Person, Relation, Tree, TreeState } from '../shared/types.js';
+import { assertWritable } from './sync.js';
 import { workspaceDir } from './workspace.js';
 
 /**
@@ -29,6 +30,7 @@ function read(): File {
 }
 
 function write(file: File) {
+  assertWritable();
   const target = filePath();
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const temp = `${target}.${process.pid}.tmp`;

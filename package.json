@@ -6,7 +6,10 @@
     "build": "tsc --noEmit && vite build",
     "test": "tsx --test tests/*.test.ts",
     "start": "NODE_ENV=production tsx server/index.ts",
-    "user:password": "tsx scripts/set-password.ts"
+    "user:password": "tsx scripts/set-password.ts",
+    "backup": "tsx scripts/backup.ts create",
+    "backup:verify": "tsx scripts/backup.ts verify",
+    "backup:restore": "tsx scripts/backup.ts restore"
   },
   "type": "module",
   "dependencies": {
