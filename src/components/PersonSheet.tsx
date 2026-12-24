@@ -60,6 +60,7 @@ function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: s
   const open = dossier.tasks.length + dossier.openQuestions.length;
   return (
     <>
+      {dossier.restricted && <p className="sheet-note">По этой ссылке видны только имя, годы и связи. Документы и заметки скрыты, чтобы не раскрыть данные живых родственников.</p>}
       {variants.length > 0 && (
         <Section title="Имена и варианты">
           <ul className="dossier-list plain">{variants.map(name => <li key={name}>{name}</li>)}</ul>

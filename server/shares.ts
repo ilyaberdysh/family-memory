@@ -25,7 +25,7 @@ export function createShare(userId: string, input: { label?: unknown; showLiving
   const id = randomUUID();
   const label = String(input.label ?? '').trim().slice(0, 80) || null;
   db().prepare('INSERT INTO share_links (id, user_id, token_hash, label, show_living, include_media, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, userId, hashToken(token), label, input.showLiving === true ? 1 : 0, input.includeMedia === true ? 1 : 0, new Date().toISOString());
+    .run(id, userId, hashToken(token), label, input.showLiving === true ? 1 : 0, input.includeMedia === true && input.showLiving === true ? 1 : 0, new Date().toISOString());
   return { link: toLink(db().prepare('SELECT * FROM share_links WHERE id = ?').get(id) as Row), token };
 }
 

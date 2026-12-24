@@ -8,7 +8,9 @@ export type DossierOptions = {
   now?: Date;
 };
 
-const DEATH_WORDS = /умер|умерла|погиб|убит|пропал|пропала|†/i;
+const DEATH_WORDS = /(?<!не )(умер|умерла|погиб|убит|пропал|пропала)|†/i;
+/** A death estimate that opens with a date; "не сообщены" or "жив в 2007" do not count. */
+const DEATH_DATE = /^\s*(\[≠\]\s*)?(около\s+|ок\.\s*)?(\d{1,2}\.\d{1,2}\.)?(1[5-9]|20)\d\d/;
 const RELATION_LABEL: Record<string, [string, string]> = {
   parent: ['родитель', 'ребёнок'],
   spouse: ['супруг(а)', 'супруг(а)'],
@@ -37,8 +39,8 @@ export function mayBeLiving(person: Person, researchCase: ResearchCase, tree: Tr
   if (research?.livingStatus === 'living') return true;
   if (research?.livingStatus === 'deceased') return false;
   if (person.death) return false;
-  const text = [research?.deathEstimate, research?.notes, person.note, ...(research?.names ?? []).map(name => name.asWritten)].join(' ');
-  if (research?.deathEstimate || DEATH_WORDS.test(text)) return false;
+  const estimate = research?.deathEstimate ?? '';
+  if (DEATH_DATE.test(estimate) || DEATH_WORDS.test(estimate)) return false;
   const year = now.getUTCFullYear();
   const born = person.birth?.year ?? years(research?.birthEstimate)[0];
   if (born) return born > year - 100;
@@ -51,14 +53,45 @@ export function mayBeLiving(person: Person, researchCase: ResearchCase, tree: Tr
 
 export const HIDDEN_NAME = 'Живой родственник';
 
-/** The tree as a share link shows it: possibly living people keep their place but lose name, dates and notes. */
+/**
+ * The tree as a share link shows it while living people are hidden: possibly living people keep only their place,
+ * others keep name and years. Free text may name a living relative in any form, so none of it is sent.
+ */
 export function redactTree(tree: Tree, researchCase: ResearchCase, now = new Date()): Tree {
   return {
     people: tree.people.map(person => mayBeLiving(person, researchCase, tree, now)
       ? { id: person.id, name: HIDDEN_NAME, provenance: person.provenance, createdAt: person.createdAt, ...(person.sex ? { sex: person.sex } : {}) }
-      : { id: person.id, name: person.name, sex: person.sex, birth: person.birth, death: person.death, note: person.note, provenance: person.provenance, createdAt: person.createdAt }),
+      : { id: person.id, name: person.name, sex: person.sex, birth: yearsOnly(person.birth), death: yearsOnly(person.death), provenance: person.provenance, createdAt: person.createdAt }),
     relations: tree.relations.map(relation => ({ id: relation.id, type: relation.type, fromId: relation.fromId, toId: relation.toId, provenance: relation.provenance })),
   };
+}
+
+function yearsOnly(event: Person['birth']): Person['birth'] {
+  return event?.year ? { year: event.year, ...(event.approximate ? { approximate: true } : {}) } : undefined;
+}
+
+const lifeYear = (event: Person['birth']) => event?.year ? (event.approximate ? 'около ' : '') + event.year : '';
+
+/** The card while living people are hidden: structured tree facts only, no research text or documents. */
+function restrictedDossier(researchCase: ResearchCase, tree: Tree, person: Person, now: Date): Dossier {
+  const base: Dossier = {
+    treePersonId: person.id, redacted: false, restricted: true, name: person.name, livingStatus: 'deceased',
+    names: [person.name], birth: [lifeYear(person.birth)].filter(Boolean), death: [lifeYear(person.death)].filter(Boolean), places: [],
+    claims: [], artifacts: [], relations: [], tasks: [], openQuestions: [], searches: { total: 0, recent: [] },
+  };
+  base.relations = tree.relations.filter(item => item.fromId === person.id || item.toId === person.id).flatMap(item => {
+    const outgoing = item.fromId === person.id;
+    const other = tree.people.find(entry => entry.id === (outgoing ? item.toId : item.fromId));
+    if (!other) return [];
+    const [fromLabel, toLabel] = RELATION_LABEL[item.type] ?? RELATION_LABEL.other;
+    const research = researchCase.relationships.find(entry => entry.treeRelationId === item.id);
+    return [{
+      id: item.id, kind: item.type, label: outgoing ? toLabel : fromLabel,
+      otherName: mayBeLiving(other, researchCase, tree, now) ? HIDDEN_NAME : other.name, otherTreePersonId: other.id,
+      status: research?.status ?? 'unresolved', confidence: research?.confidence ?? 'low', rationale: '',
+    }];
+  });
+  return base;
 }
 
 export function buildDossier(researchCase: ResearchCase, tree: Tree, treePersonId: string, options: DossierOptions = {}): Dossier | null {
@@ -71,42 +104,28 @@ export function buildDossier(researchCase: ResearchCase, tree: Tree, treePersonI
     treePersonId, redacted: true, name: HIDDEN_NAME, livingStatus: 'living', names: [], birth: [], death: [], places: [],
     claims: [], artifacts: [], relations: [], tasks: [], openQuestions: [], searches: { total: 0, recent: [] },
   };
-  if (options.redactLiving && living) return empty;
+  if (options.redactLiving) return living ? empty : restrictedDossier(researchCase, tree, person, now);
 
-  const hiddenTree = new Set(options.redactLiving ? tree.people.filter(item => mayBeLiving(item, researchCase, tree, now)).map(item => item.id) : []);
   const researchById = new Map(researchCase.people.map(item => [item.id, item]));
-  const hiddenResearch = new Set(researchCase.people.filter(item => item.livingStatus === 'living' || (item.treePersonId && hiddenTree.has(item.treePersonId))).map(item => item.id));
   const labelOf = (id: string) => {
     const other = researchById.get(id);
-    if (!other) return { name: id };
-    if (options.redactLiving && hiddenResearch.has(id)) return { name: HIDDEN_NAME };
-    return { name: other.preferredLabel, treePersonId: other.treePersonId };
+    return other ? { name: other.preferredLabel, treePersonId: other.treePersonId } : { name: id };
   };
 
   const pid = research?.id;
-  const touchesHidden = (ids: string[]) => options.redactLiving === true && ids.some(id => id !== pid && hiddenResearch.has(id));
-  const scrub = (text: string | undefined) => {
-    if (!text || !options.redactLiving) return text;
-    let out = text;
-    for (const id of hiddenResearch) {
-      const label = researchById.get(id)?.preferredLabel;
-      if (label && label.length > 3) out = out.split(label).join(HIDDEN_NAME);
-    }
-    return out;
-  };
-  const claims = pid ? researchCase.claims.filter(claim => claim.subjectPersonIds.includes(pid) && !touchesHidden(claim.subjectPersonIds)) : [];
+  const claims = pid ? researchCase.claims.filter(claim => claim.subjectPersonIds.includes(pid)) : [];
   const artifactIds = new Set<string>([
     ...(research?.sourceArtifactIds ?? []),
     ...(pid ? researchCase.artifacts.filter(artifact => artifact.personIds.includes(pid)).map(artifact => artifact.id) : []),
     ...claims.flatMap(claim => claim.artifactIds),
   ]);
-  const artifacts = researchCase.artifacts.filter(artifact => artifactIds.has(artifact.id) && !touchesHidden(artifact.personIds)).map(artifact => {
+  const artifacts = researchCase.artifacts.filter(artifact => artifactIds.has(artifact.id)).map(artifact => {
     const url = (artifact.sourceUrlOrPath ?? '').split(/;\s*/).find(item => /^https?:\/\//.test(item));
     const mediaUrl = artifact.media ? options.mediaUrl?.(artifact.id) ?? undefined : undefined;
     return {
       id: artifact.id, sourceTitle: artifact.sourceTitle, sourceType: artifact.sourceType, sourceUrlOrPath: url ? undefined : artifact.sourceUrlOrPath,
       repositoryOrArchive: artifact.repositoryOrArchive, archivalReference: artifact.archivalReference, recordDateAsWritten: artifact.recordDateAsWritten,
-      placeAsWritten: artifact.placeAsWritten, capturedAt: artifact.capturedAt, summary: scrub(artifact.summary) ?? '', originality: artifact.originality,
+      placeAsWritten: artifact.placeAsWritten, capturedAt: artifact.capturedAt, summary: artifact.summary ?? '', originality: artifact.originality,
       legibility: artifact.legibility, independenceGroup: artifact.independenceGroup, ...(url ? { url } : {}), ...(mediaUrl ? { mediaUrl } : {}),
     };
   }).sort((a, b) => Number(Boolean(b.mediaUrl)) - Number(Boolean(a.mediaUrl)) || a.id.localeCompare(b.id));
@@ -117,35 +136,30 @@ export function buildDossier(researchCase: ResearchCase, tree: Tree, treePersonI
     const [fromLabel, toLabel] = RELATION_LABEL[item.relationshipType] ?? RELATION_LABEL.other;
     return {
       id: item.id, kind: item.relationshipType, label: item.label ?? (outgoing ? toLabel : fromLabel), otherName: other.name,
-      ...(other.treePersonId ? { otherTreePersonId: other.treePersonId } : {}), status: item.status, confidence: item.confidence, rationale: scrub(item.rationale) ?? '',
+      ...(other.treePersonId ? { otherTreePersonId: other.treePersonId } : {}), status: item.status, confidence: item.confidence, rationale: item.rationale ?? '',
     };
   }) : [];
 
-  const tasks = pid ? (researchCase.tasks ?? []).filter(task => task.status === 'open' && task.personIds.includes(pid) && !touchesHidden(task.personIds)) : [];
+  const tasks = pid ? (researchCase.tasks ?? []).filter(task => task.status === 'open' && task.personIds.includes(pid)) : [];
   const openQuestions = claims.filter(claim => ['unresolved', 'hypothesis', 'contradicted'].includes(claim.status)).map(claim => ({ claimId: claim.id, text: claim.claimText, nextAction: claim.nextAction || undefined, status: claim.status }));
   const searches = pid ? researchCase.searches.filter(search => search.targetPersonIds.includes(pid)) : [];
 
-  const names = [person.name, ...(research?.names ?? []).map(name => scrub(name.asWritten) ?? '')].filter((value, index, all) => value && all.indexOf(value) === index);
-  const lifeYear = (event?: Person['birth']) => event?.year ? (event.approximate ? 'около ' : '') + event.year + (event.place ? ', ' + event.place : '') : '';
+  const names = [person.name, ...(research?.names ?? []).map(name => name.asWritten)].filter((value, index, all) => value && all.indexOf(value) === index);
+  const lifeEvent = (event: Person['birth']) => [lifeYear(event), event?.year ? event.place : ''].filter(Boolean).join(', ');
   return {
     treePersonId, redacted: false, name: person.name, researchPersonId: pid, livingStatus: research?.livingStatus ?? (living ? 'unknown' : 'deceased'),
     candidateStatus: research?.candidateStatus, names,
-    birth: research?.birthEstimate ? split(research.birthEstimate) : [lifeYear(person.birth)].filter(Boolean),
-    death: research?.deathEstimate ? split(research.deathEstimate) : [lifeYear(person.death)].filter(Boolean),
+    birth: research?.birthEstimate ? split(research.birthEstimate) : [lifeEvent(person.birth)].filter(Boolean),
+    death: research?.deathEstimate ? split(research.deathEstimate) : [lifeEvent(person.death)].filter(Boolean),
     places: research?.placesAsWritten ?? [],
-    notes: scrub([person.note, research?.notes].filter(Boolean).join('\n')) || undefined,
-    claims: claims.map(claim => ({ id: claim.id, claimText: claim.claimText, claimType: claim.claimType, status: claim.status, confidence: claim.confidence, rationale: scrub(claim.rationale) ?? '', nextAction: claim.nextAction, artifactIds: claim.artifactIds })),
+    notes: [person.note, research?.notes].filter(Boolean).join('\n') || undefined,
+    claims: claims.map(claim => ({ id: claim.id, claimText: claim.claimText, claimType: claim.claimType, status: claim.status, confidence: claim.confidence, rationale: claim.rationale ?? '', nextAction: claim.nextAction, artifactIds: claim.artifactIds })),
     artifacts, relations, tasks, openQuestions,
     searches: { total: searches.length, recent: searches.slice(-12).reverse().map(search => ({ id: search.id, timestamp: search.timestamp, sourceOrDomain: search.sourceOrDomain, query: search.query, resultStatus: search.resultStatus })) },
   };
 }
 
-/** Whether a share link may serve this artifact's stored file. */
-export function artifactShareable(researchCase: ResearchCase, tree: Tree, artifactId: string, redactLiving: boolean, now = new Date()): boolean {
-  const artifact = researchCase.artifacts.find(item => item.id === artifactId);
-  if (!artifact?.media) return false;
-  if (!redactLiving) return true;
-  const hiddenTree = new Set(tree.people.filter(item => mayBeLiving(item, researchCase, tree, now)).map(item => item.id));
-  const hidden = new Set(researchCase.people.filter(item => item.livingStatus === 'living' || (item.treePersonId && hiddenTree.has(item.treePersonId))).map(item => item.id));
-  return !artifact.personIds.some(id => hidden.has(id));
+/** Whether a share link may serve this artifact's stored file. A scan cannot be checked for living people's data. */
+export function artifactShareable(researchCase: ResearchCase, artifactId: string, redactLiving: boolean): boolean {
+  return !redactLiving && Boolean(researchCase.artifacts.find(item => item.id === artifactId)?.media);
 }

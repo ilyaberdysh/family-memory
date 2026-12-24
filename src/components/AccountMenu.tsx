@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link2, LogOut, Users } from 'lucide-react';
+import { FileText, Link2, LogOut, Users } from 'lucide-react';
 import type { Account } from '../session';
 
 type Props = { account: Account; onSignOut: () => void; onOpenAdmin: () => void; onOpenShares: () => void; onOpen: () => void };
@@ -43,6 +43,9 @@ export function AccountMenu({ account, onSignOut, onOpenAdmin, onOpenShares, onO
           <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); onOpenShares(); }}>
             <Link2 aria-hidden />Ссылки на древо
           </button>
+          <a role="menuitem" className="menu-item" href="/api/research/report?redact=false" target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
+            <FileText aria-hidden />Всё дело одним отчётом
+          </a>
           {user.role === 'admin' && (
             <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); onOpenAdmin(); }}>
               <Users aria-hidden />Пользователи и расход

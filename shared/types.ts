@@ -271,6 +271,8 @@ export type EvidenceAudit = {
 export type Dossier = {
   treePersonId: string;
   redacted: boolean;
+  /** Set on share links that hide living people: only structured tree facts are sent. */
+  restricted?: boolean;
   name: string;
   researchPersonId?: string;
   livingStatus: LivingStatus;

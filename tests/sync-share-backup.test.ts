@@ -97,7 +97,7 @@ test('dossier gathers names, conflicting dates, documents, relations, tasks and 
   assert.deepEqual(dossier.openQuestions.map(q => q.claimId), ['C-1']);
 });
 
-test('share redaction hides living people, their names in text, and documents about them', () => {
+test('share redaction sends only structured facts about people who are not living, and no scans', () => {
   const { tree, case: researchCase } = fixture();
   const shown = redactTree(tree, researchCase, NOW);
   assert.equal(shown.people.find(p => p.id === 't-c')!.name, HIDDEN_NAME);
@@ -108,17 +108,42 @@ test('share redaction hides living people, their names in text, and documents ab
   assert.equal(peter.redacted, true, 'born 1925 without a death record counts as possibly living');
   const marfa = buildDossier(researchCase, tree, 't-a', { redactLiving: true, now: NOW, mediaUrl: () => null })!;
   assert.equal(marfa.relations[0].otherName, HIDDEN_NAME);
-  assert.equal(marfa.relations[0].otherTreePersonId, undefined);
-  assert.equal(marfa.artifacts[0].mediaUrl, undefined);
-  assert.equal(artifactShareable(researchCase, tree, 'A-1', true, NOW), true);
-  assert.equal(artifactShareable(researchCase, tree, 'A-2', true, NOW), false);
+  assert.equal(marfa.restricted, true);
+  assert.deepEqual([marfa.birth, marfa.death], [['1901'], ['1980']]);
+  assert.deepEqual([marfa.claims, marfa.artifacts, marfa.tasks, marfa.openQuestions, marfa.searches.recent], [[], [], [], [], []]);
+  assert.equal(artifactShareable(researchCase, 'A-1', true), false);
+  assert.equal(artifactShareable(researchCase, 'A-1', false), true);
+});
+
+test('share redaction leaks no living name through free text, short forms or unlinked documents', () => {
+  const { tree, case: researchCase } = fixture();
+  tree.people[0].note = 'Внучка Верочка';
+  researchCase.people[0].notes = 'Верочка помнит';
+  researchCase.people[0].names.push({ asWritten: 'бабушка Веры' });
+  researchCase.people[0].placesAsWritten = ['дом В. П. Тестовой'];
+  researchCase.claims[0].claimText = 'Со слов Веры';
+  researchCase.artifacts[0].summary = 'Фото с Верой';
+  researchCase.tasks![0].text = 'Спросить у Веры';
+  const sent = JSON.stringify([redactTree(tree, researchCase, NOW), buildDossier(researchCase, tree, 't-a', { redactLiving: true, now: NOW })]);
+  assert.doesNotMatch(sent, /Вер|В\. П\./);
+});
+
+test('a death estimate without a date or a death word does not make a person deceased', () => {
+  const { tree, case: researchCase } = fixture();
+  researchCase.people[2].livingStatus = 'unknown';
+  for (const estimate of ['не сообщены', 'жив в 2019', 'не умер']) {
+    researchCase.people[2].deathEstimate = estimate;
+    researchCase.people[2].notes = 'отец умер';
+    assert.equal(redactTree(tree, researchCase, NOW).people[2].name, HIDDEN_NAME, estimate);
+  }
 });
 
 test('share links: token shown once, stored hashed, revoke and rotate stop the old token', async () => {
   const user = await registerUser({ email: 'owner@example.test', password: 'correct horse battery' });
-  const { link, token } = createShare(user.id, { label: 'для семьи', includeMedia: true });
+  assert.equal(createShare(user.id, { includeMedia: true }).link.includeMedia, false, 'scans need living people shown');
+  const { link, token } = createShare(user.id, { label: 'для семьи', showLiving: true, includeMedia: true });
   assert.equal(shareForToken(token)?.id, link.id);
-  assert.equal(shareForToken(token)?.showLiving, false);
+  assert.equal(shareForToken(token)?.showLiving, true);
   assert.equal(shareForToken('x'.repeat(43)), null);
   const raw = fs.readFileSync(path.join(dataDir, 'roots.sqlite'));
   assert.equal(raw.includes(Buffer.from(token)), false);
@@ -127,6 +152,14 @@ test('share links: token shown once, stored hashed, revoke and rotate stop the o
   assert.equal(shareForToken(rotated.token)?.includeMedia, true);
   revokeShare(user.id, rotated.link.id);
   assert.equal(shareForToken(rotated.token), null);
+  const other = await registerUser({ email: 'other@example.test', password: 'correct horse battery' });
+  const own = createShare(user.id, {});
+  assert.equal(own.link.showLiving, false);
+  assert.throws(() => revokeShare(other.id, own.link.id), /не найдена/);
+  assert.throws(() => rotateShare(other.id, own.link.id), /не найдена/);
+  assert.deepEqual(listShares(other.id), []);
+  revokeShare(user.id, own.link.id);
+  for (const item of listShares(user.id)) if (!item.revokedAt) revokeShare(user.id, item.id);
   assert.equal(listShares(user.id).every(item => item.revokedAt), true);
 });
 

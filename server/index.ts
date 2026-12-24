@@ -243,7 +243,7 @@ app.get('/api/public/:token/media/:artifactId', (request, response) => {
   runInWorkspace(share.userId, () => {
     const researchCase = getResearchCase();
     const artifactId = request.params.artifactId as string;
-    if (!share.includeMedia || !artifactShareable(researchCase, getTree(), artifactId, !share.showLiving)) {
+    if (!share.includeMedia || !artifactShareable(researchCase, artifactId, !share.showLiving)) {
       response.status(404).json({ error: 'Файл недоступен по этой ссылке.' });
       return;
     }

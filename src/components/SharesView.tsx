@@ -44,7 +44,7 @@ export function SharesView() {
       <form className="share-form" onSubmit={event => { event.preventDefault(); void run(() => api('/api/shares', { method: 'POST', body: { label, showLiving, includeMedia } })); setLabel(''); }}>
         <input className="share-input" value={label} onChange={event => setLabel(event.target.value)} placeholder="Для кого ссылка, например «для тёти»" maxLength={80} />
         <label className="share-check"><input type="checkbox" checked={showLiving} onChange={event => setShowLiving(event.target.checked)} />Показывать живых родственников</label>
-        <label className="share-check"><input type="checkbox" checked={includeMedia} onChange={event => setIncludeMedia(event.target.checked)} />Показывать сканы документов</label>
+        <label className="share-check"><input type="checkbox" checked={showLiving && includeMedia} disabled={!showLiving} onChange={event => setIncludeMedia(event.target.checked)} />Показывать сканы (только вместе с живыми)</label>
         <button className="primary-button" type="submit"><Link2 aria-hidden />Создать ссылку</button>
       </form>
 
