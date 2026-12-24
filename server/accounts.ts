@@ -71,6 +71,11 @@ export function getUser(id: string): User | null {
   return row ? toUser(row) : null;
 }
 
+export function getUserByEmail(email: string): User | null {
+  const row = findRowByEmail(email.trim().toLowerCase());
+  return row ? toUser(row) : null;
+}
+
 export function listUsers(): User[] {
   return (db().prepare('SELECT * FROM users ORDER BY created_at').all() as UserRow[]).map(toUser);
 }

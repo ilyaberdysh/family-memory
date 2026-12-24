@@ -109,7 +109,10 @@ npm run dev                       # http://localhost:4310, затем регис
 
 - `roots.sqlite` — пользователи, сессии и дневной расход модели;
 - `users/<id>/tree.json` и `users/<id>/research-case.json` — древо и дело каждого пользователя. Чужие данные недоступны, «Очистить» и «Отменить» действуют только на своё древо;
-- `legacy-backup-<время>/` — копия общего древа, которое было до аккаунтов.
+- `legacy-backup-<время>/` — копия общего древа, которое было до аккаунтов;
+- `users/<id>/media/` — сканы, загруженные синхронизацией; `users/<id>/sync.json` и `sync-backups/` — состояние синхронизации и копии до неё.
+
+Карточка человека в древе собирает всё из дела: варианты имён, даты и места со всеми версиями, утверждения со статусом и уверенностью, документы с шифрами и ссылками, сканы, связи (по клику — к родственнику), открытые вопросы и задачи. Синхронизация, ссылки только для чтения и бэкапы описаны в [docs/sync-share-backup.md](docs/sync-share-backup.md).
 
 Перенос старых данных. Если в корне `DATA_DIR` остались `tree.json` и `research-case.json`, их получает первый вход или регистрация почты из `ADMIN_EMAILS`. Копия остаётся в `legacy-backup-*`. Обычные пользователи эти файлы не получают.
 
@@ -143,6 +146,8 @@ npm run dev                       # http://localhost:4310, затем регис
 | `HOST` | `127.0.0.1` | Адрес, на котором слушает сервер |
 | `DATA_DIR` | `data` | Папка для базы аккаунтов и данных пользователей |
 | `NODE_ENV` | — | При `production` сервер отдаёт собранный `dist/` вместо Vite и ставит Secure на cookie |
+| `SYNC_TOKEN_SHA256`, `SYNC_USER_EMAIL` | — | Синхронизация из внешней системы, см. [docs/sync-share-backup.md](docs/sync-share-backup.md) |
+| `BACKUP_DIR`, `BACKUP_PASSPHRASE`, `BACKUP_S3_*` | `/backups` | Бэкапы, см. там же |
 
 Лимит со значением `0` выключен.
 
@@ -156,6 +161,8 @@ npm run dev                       # http://localhost:4310, затем регис
 | Порт | `4317` |
 | Переменные | `OPENAI_API_KEY`, `ADMIN_EMAILS`, `TRUST_PROXY=1`; при необходимости `AI_MODEL`, лимиты, `REGISTRATION`, `INVITE_CODE` |
 | Постоянный том | `/data`: база аккаунтов и данные пользователей |
+| Второй том | `/backups`: архивы `npm run backup` |
+| Scheduled Tasks | `npm run backup` ежедневно, `npm run backup:verify` еженедельно |
 
 В образе уже заданы `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=4317` и `DATA_DIR=/data`. Сервис работает только по HTTPS: cookie сессии помечена Secure.
 
@@ -198,6 +205,11 @@ HTTP API для локального доступа:
 | `GET /api/research` | Доказательное дело целиком |
 | `GET /api/research/audit` | Результат аудита |
 | `GET /api/research/report` | Markdown-отчёт; `?redact=false` показывает живых |
+| `GET /api/tree/people/:id/dossier` | Карточка человека из дела |
+| `GET /api/media/:artifactId` | Скан артефакта, только владельцу |
+| `GET/POST /api/shares`, `POST /api/shares/:id/revoke`, `POST /api/shares/:id/rotate` | Ссылки на древо |
+| `GET /api/public/:token/tree`, `/people/:id`, `/media/:artifactId` | Просмотр по ссылке |
+| `/api/sync/*` | Синхронизация по токену |
 
 ## Документы
 
@@ -206,6 +218,7 @@ HTTP API для локального доступа:
 - [docs/sources-research.md](docs/sources-research.md): исследование источников и похожих продуктов.
 - [docs/agent-runtime-research.md](docs/agent-runtime-research.md): выбор среды для агента.
 - [docs/how-to-research.md](docs/how-to-research.md): как искать предков самому.
+- [docs/sync-share-backup.md](docs/sync-share-backup.md): синхронизация, ссылки на древо, бэкапы и настройка Coolify.
 - [AGENTS.md](AGENTS.md): правила для агентов, которые работают с кодом.
 - [CHANGELOG.md](CHANGELOG.md): изменения.
 

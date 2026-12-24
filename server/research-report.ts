@@ -75,7 +75,13 @@ export function renderResearchReport(options: { redactLivingPeople?: boolean } =
       return `| ${artifact.id} | ${hidden ? '[скрыто: артефакт живого лица]' : escapeCell(artifact.sourceTitle)} | ${artifact.originality}/${artifact.directness} | ${hidden ? '[скрыто]' : escapeCell([artifact.archivalReference, artifact.sourceUrlOrPath].filter(Boolean).join(' · ') || '—')} | ${hidden ? '[скрыто]' : escapeCell(artifact.independenceGroup)} | ${artifact.provenanceLevel}; ${artifact.legibility} |`;
     }),
     '',
-    '## 9. Аудит и ограничения',
+    '## 9. Задачи и вопросы',
+    '',
+    ...(researchCase.tasks ?? []).map(task => containsLiving(task.personIds) || (redact && !task.personIds.length)
+      ? `- ${task.id}: [скрыто]`
+      : `- ${task.id} (${task.status === 'done' ? 'сделано' : 'открыто'}${task.personIds.length ? '; ' + task.personIds.join(', ') : ''}): ${task.text}`),
+    '',
+    '## 10. Аудит и ограничения',
     '',
     ...(audit.errors.length ? ['Ошибки:', ...audit.errors.map(error => `- ${error}`)] : ['Ошибок ссылочной целостности не найдено.']),
     ...(audit.warnings.length ? ['', 'Предупреждения:', ...audit.warnings.map(warning => `- ${warning}`)] : []),

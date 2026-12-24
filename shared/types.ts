@@ -35,7 +35,12 @@ export type Tree = {
   relations: Relation[];
 };
 
-export type TreeState = Tree & { canUndo: boolean; lastChange?: string };
+export type TreeState = Tree & {
+  canUndo: boolean;
+  lastChange?: string;
+  /** Set when the tree is a synced copy of an outside source of truth: the UI and the agent cannot edit it. */
+  readOnly?: { reason: 'synced'; source: string; version: string; importedAt: string };
+};
 
 export const PROVENANCE_LABEL: Record<Provenance, string> = {
   told: 'со слов',
@@ -114,6 +119,11 @@ export type ResearchPerson = {
   historicalJurisdictions: string[];
   candidateStatus: CandidateStatus;
   mergeOrSplitRationale?: string;
+  /** Set on a duplicate record that was merged into another person. */
+  mergedIntoId?: string;
+  normalizedNameVariants?: string[];
+  occupationAsWritten?: string;
+  registerStatus?: string;
   sourceArtifactIds: string[];
   createdAt: string;
   updatedAt: string;
@@ -138,12 +148,16 @@ export type ResearchArtifact = {
   summary: string;
   rawFields?: Record<string, string>;
   provenanceLevel: 'known' | 'partial' | 'unknown';
+  provenanceAsWritten?: string;
+  originalityAsWritten?: string;
   directness: ArtifactDirectness;
   originality: ArtifactOriginality;
   independenceGroup: string;
   legibility: ArtifactLegibility;
   accessNotes?: string;
   sha256?: string;
+  /** A local scan or photo stored in the workspace media folder. Served only to the owner or a share link that allows media. */
+  media?: { file: string; contentType: string; sha256: string; bytes: number };
   relatedClaimIds: string[];
   reliabilityNotes?: string;
   status: 'captured' | 'analyzed' | 'superseded';
@@ -179,7 +193,10 @@ export type ResearchRelationship = {
   personAId: string;
   relationshipType: RelationshipKind;
   personBId: string;
+  /** Human wording for 'other' links, such as «возможно, тот же человек». */
+  label?: string;
   basis: RelationshipBasis;
+  householdAsWritten?: string;
   claimIds: string[];
   supportingArtifactIds: string[];
   contradictingArtifactIds: string[];
@@ -202,6 +219,7 @@ export type SearchAttempt = {
   sourceOrDomain: string;
   filters: Record<string, string>;
   resultStatus: SearchResultStatus;
+  resultAsWritten?: string;
   artifactIds: string[];
   resultCount?: number;
   searchedCount?: number;
@@ -209,6 +227,16 @@ export type SearchAttempt = {
   blocker?: string;
   captchaAttempts: 0;
   nextStep?: string;
+};
+
+export type ResearchTask = {
+  id: string;
+  kind: string;
+  personIds: string[];
+  text: string;
+  source?: string;
+  section?: string;
+  status: 'open' | 'done';
 };
 
 export type ResearchCase = {
@@ -238,10 +266,35 @@ export type ResearchCase = {
   claims: ResearchClaim[];
   relationships: ResearchRelationship[];
   searches: SearchAttempt[];
+  /** Open questions for the family and steps a person must do by hand. */
+  tasks?: ResearchTask[];
 };
 
 export type EvidenceAudit = {
   counts: { people: number; artifacts: number; claims: number; relationships: number; searches: number };
   errors: string[];
   warnings: string[];
+};
+
+/** Everything known about one tree person, assembled from the research case for the person card. */
+export type Dossier = {
+  treePersonId: string;
+  redacted: boolean;
+  /** Set on share links that hide living people: only structured tree facts are sent. */
+  restricted?: boolean;
+  name: string;
+  researchPersonId?: string;
+  livingStatus: LivingStatus;
+  candidateStatus?: CandidateStatus;
+  names: string[];
+  birth: string[];
+  death: string[];
+  places: string[];
+  notes?: string;
+  claims: (Pick<ResearchClaim, 'id' | 'claimText' | 'claimType' | 'status' | 'confidence' | 'rationale' | 'nextAction' | 'artifactIds'>)[];
+  artifacts: (Pick<ResearchArtifact, 'id' | 'sourceTitle' | 'sourceType' | 'sourceUrlOrPath' | 'repositoryOrArchive' | 'archivalReference' | 'recordDateAsWritten' | 'placeAsWritten' | 'capturedAt' | 'summary' | 'originality' | 'legibility' | 'independenceGroup'> & { url?: string; mediaUrl?: string })[];
+  relations: { id: string; kind: string; label: string; otherName: string; otherTreePersonId?: string; status: EvidenceStatus; confidence: EvidenceConfidence; rationale: string }[];
+  tasks: ResearchTask[];
+  openQuestions: { claimId: string; text: string; nextAction?: string; status: EvidenceStatus }[];
+  searches: { total: number; recent: Pick<SearchAttempt, 'id' | 'timestamp' | 'sourceOrDomain' | 'query' | 'resultStatus'>[] };
 };

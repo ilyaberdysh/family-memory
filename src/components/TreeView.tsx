@@ -3,7 +3,7 @@ import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useNodesIni
 import '@xyflow/react/dist/style.css';
 import { ArrowRight, Eraser, Undo2 } from 'lucide-react';
 import type { TreeApi } from '../tree-state';
-import { layoutTree, lifespan, type PersonNodeData } from '../tree-layout';
+import { CARD, layoutTree, lifespan, type PersonNodeData } from '../tree-layout';
 import { PersonSheet } from './PersonSheet';
 
 type Props = { api: TreeApi; onStart: () => void };
@@ -34,6 +34,11 @@ function TreeCanvas({ api }: { api: TreeApi }) {
   const { nodes, edges } = useMemo(() => layoutTree(tree, selectedId), [tree, selectedId]);
   const flow = useReactFlow();
   const selected = tree.people.find(p => p.id === selectedId) ?? null;
+  const focus = (id: string) => {
+    setSelectedId(id);
+    const node = flow.getNode(id);
+    if (node) void flow.setCenter(node.position.x + CARD.width / 2, node.position.y + CARD.height / 2, { zoom: Math.max(flow.getZoom(), 0.8), duration: 400 });
+  };
 
   const initialized = useNodesInitialized();
   const host = useRef<HTMLDivElement>(null);
@@ -75,6 +80,11 @@ function TreeCanvas({ api }: { api: TreeApi }) {
       </ReactFlow>
       </div>
 
+      {api.readOnly ? (
+        <div className="tree-toolbar">
+          {api.notice && <span className="read-only-pill">{api.notice}</span>}
+        </div>
+      ) : (
       <div className="tree-toolbar">
         <button className="ghost-button" onClick={api.undo} disabled={!tree.canUndo} title={tree.lastChange ? `Отменить: ${tree.lastChange}` : 'Нечего отменять'}>
           <Undo2 aria-hidden />Отменить
@@ -83,14 +93,15 @@ function TreeCanvas({ api }: { api: TreeApi }) {
           <Eraser aria-hidden />Очистить
         </button>
       </div>
+      )}
 
       {selected && (
         <PersonSheet
           person={selected}
-          tree={tree}
-          onSelect={setSelectedId}
+          loadDossier={api.loadDossier}
+          onSelect={focus}
           onClose={() => setSelectedId(null)}
-          onDelete={() => { api.remove(selected.id); setSelectedId(null); }}
+          onDelete={api.readOnly ? undefined : () => { api.remove(selected.id); setSelectedId(null); }}
         />
       )}
       {api.error && <div className="tree-error" role="alert">{api.error}</div>}

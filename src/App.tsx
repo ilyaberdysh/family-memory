@@ -5,13 +5,15 @@ import { AccountMenu } from './components/AccountMenu';
 import { AdminView } from './components/AdminView';
 import { AlbumView } from './components/AlbumView';
 import { AuthView } from './components/AuthView';
+import { CaseView } from './components/CaseView';
+import { SharesView } from './components/SharesView';
 import { Logo } from './components/Logo';
 import { TreeView } from './components/TreeView';
 import { useModelStatus } from './model-status';
 import { useSession, type Account } from './session';
 import { useTree } from './tree-state';
 
-export type Tab = 'agent' | 'tree' | 'album' | 'admin';
+export type Tab = 'agent' | 'tree' | 'album' | 'admin' | 'shares' | 'case';
 
 const TABS: { id: Tab; label: string; icon: typeof Network }[] = [
   { id: 'agent', label: 'Агент', icon: MessageCircle },
@@ -21,7 +23,7 @@ const TABS: { id: Tab; label: string; icon: typeof Network }[] = [
 
 function tabFromHash(): Tab {
   const hash = window.location.hash.slice(1);
-  return hash === 'admin' || TABS.some(tab => tab.id === hash) ? (hash as Tab) : 'agent';
+  return hash === 'admin' || hash === 'shares' || hash === 'case' || TABS.some(tab => tab.id === hash) ? (hash as Tab) : 'agent';
 }
 
 export function App() {
@@ -73,7 +75,7 @@ function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
   };
 
   const index = Math.max(0, TABS.findIndex(item => item.id === tab));
-  const showAdmin = tab === 'admin';
+  const showAdmin = tab === 'admin' || tab === 'shares' || tab === 'case';
 
   return (
     <div className="app">
@@ -101,7 +103,7 @@ function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
               <span className="label">Новый разговор</span>
             </button>
           )}
-          <AccountMenu account={account} onSignOut={() => { clearConversation(userId); void onSignOut(); }} onOpenAdmin={() => go('admin')} onOpen={() => void onRefreshAccount()} />
+          <AccountMenu account={account} onSignOut={() => { clearConversation(userId); void onSignOut(); }} onOpenAdmin={() => go('admin')} onOpenShares={() => go('shares')} onOpenCase={() => go('case')} onOpen={() => void onRefreshAccount()} />
           <span
             className="status-dot"
             data-ready={model === null ? undefined : model.ready}
@@ -114,7 +116,9 @@ function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
         {tab === 'agent' && <AgentView key={conversationKey} userId={userId} tree={treeApi.tree} onTreeChanged={refreshTree} onOpenTree={() => go('tree')} onActiveChange={setHasConversation} onTurnFinished={() => void onRefreshAccount()} />}
         {tab === 'tree' && <TreeView api={treeApi} onStart={() => go('agent')} />}
         {tab === 'album' && <AlbumView />}
-        {showAdmin && <AdminView />}
+        {tab === 'admin' && <AdminView />}
+        {tab === 'shares' && <SharesView />}
+        {tab === 'case' && <CaseView />}
       </main>
     </div>
   );
