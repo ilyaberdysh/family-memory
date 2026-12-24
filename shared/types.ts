@@ -119,6 +119,11 @@ export type ResearchPerson = {
   historicalJurisdictions: string[];
   candidateStatus: CandidateStatus;
   mergeOrSplitRationale?: string;
+  /** Set on a duplicate record that was merged into another person. */
+  mergedIntoId?: string;
+  normalizedNameVariants?: string[];
+  occupationAsWritten?: string;
+  registerStatus?: string;
   sourceArtifactIds: string[];
   createdAt: string;
   updatedAt: string;
@@ -143,6 +148,8 @@ export type ResearchArtifact = {
   summary: string;
   rawFields?: Record<string, string>;
   provenanceLevel: 'known' | 'partial' | 'unknown';
+  provenanceAsWritten?: string;
+  originalityAsWritten?: string;
   directness: ArtifactDirectness;
   originality: ArtifactOriginality;
   independenceGroup: string;
@@ -189,6 +196,7 @@ export type ResearchRelationship = {
   /** Human wording for 'other' links, such as «возможно, тот же человек». */
   label?: string;
   basis: RelationshipBasis;
+  householdAsWritten?: string;
   claimIds: string[];
   supportingArtifactIds: string[];
   contradictingArtifactIds: string[];
@@ -211,6 +219,7 @@ export type SearchAttempt = {
   sourceOrDomain: string;
   filters: Record<string, string>;
   resultStatus: SearchResultStatus;
+  resultAsWritten?: string;
   artifactIds: string[];
   resultCount?: number;
   searchedCount?: number;

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { ResearchCase, Tree } from '../shared/types.js';
 import { registerUser } from '../server/accounts.js';
+import { groupCase } from '../src/case-view.js';
 import { createBackup, decrypt, encrypt, rotate, signS3, verifyBackup } from '../server/backup.js';
 import { closeDb } from '../server/db.js';
 import { artifactShareable, buildDossier, HIDDEN_NAME, redactTree } from '../server/dossier.js';
@@ -238,4 +239,19 @@ test('S3 signature matches the AWS Signature Version 4 example', () => {
     accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', region: 'us-east-1', date: new Date('2013-05-24T00:00:00Z'),
   });
   assert.match(headers.authorization, /Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41$/);
+});
+
+test('the whole-case view keeps candidates out of the tree and folds a merged duplicate into its person', () => {
+  const { tree, case: researchCase } = fixture();
+  const [base] = researchCase.people;
+  researchCase.people.push(
+    { ...base, id: 'P-9', treePersonId: undefined, preferredLabel: 'Однофамилец Тестов', candidateStatus: 'separate', sourceArtifactIds: ['A-2'] },
+    { ...base, id: 'P-8', treePersonId: undefined, preferredLabel: 'Дубль Марфы', mergedIntoId: 'P-1', sourceArtifactIds: ['A-2'] },
+  );
+  const { inTree, offTree } = groupCase(researchCase, new Set(tree.people.map(person => person.id)));
+  assert.deepEqual(offTree.map(entry => entry.person.id), ['P-9']);
+  assert.deepEqual(offTree[0].artifacts.map(item => item.id), ['A-2']);
+  const marfa = inTree.find(entry => entry.person.id === 'P-1')!;
+  assert.deepEqual(marfa.merged.map(item => item.id), ['P-8']);
+  assert.deepEqual(marfa.artifacts.map(item => item.id), ['A-1', 'A-2']);
 });
