@@ -73,7 +73,8 @@ export function AgentView({ userId, tree, onTreeChanged, onOpenTree, onActiveCha
   const live = SOURCES.filter(source => source.status === 'live');
   const linked = SOURCES.filter(source => source.status === 'link');
   const composer = useRef<ComposerHandle>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const opened = useRef(false);
   const busy = status === 'submitted' || status === 'streaming';
   const started = messages.length > 0;
 
@@ -92,10 +93,19 @@ export function AgentView({ userId, tree, onTreeChanged, onOpenTree, onActiveCha
   }, [toolOutputs, onTreeChanged]);
 
   useEffect(() => {
-    if (started) bottom.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    const onScroll = () => { follow.current = window.innerHeight + window.scrollY > document.documentElement.scrollHeight - 160; };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Keeps the end of the conversation in view unless the reader has scrolled up.
+  useEffect(() => {
+    if (!started || !follow.current) return;
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: opened.current && status !== 'streaming' ? 'smooth' : 'auto' });
+    opened.current = true;
   }, [messages, status, started]);
 
-  const send = (text: string) => sendMessage({ text });
+  const send = (text: string) => { follow.current = true; return sendMessage({ text }); };
 
   if (!started) {
     return (
@@ -152,7 +162,6 @@ export function AgentView({ userId, tree, onTreeChanged, onOpenTree, onActiveCha
               <button onClick={() => regenerate()}>Повторить</button>
             </div>
           )}
-          <div ref={bottom} className="thread-end" />
         </div>
         <div className="dock">
           <Composer ref={composer} onSend={send} busy={busy} onStop={stop} placeholder="Ответьте или расскажите ещё…" autoFocus />

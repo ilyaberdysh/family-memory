@@ -12,20 +12,20 @@ export function AccountMenu({ account, onSignOut, onOpenAdmin, onOpenShares, onO
 
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
+    const close = (event: PointerEvent | KeyboardEvent) => {
       if (event instanceof KeyboardEvent ? event.key === 'Escape' : !root.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener('mousedown', close);
+    document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', close);
     return () => {
-      document.removeEventListener('mousedown', close);
+      document.removeEventListener('pointerdown', close);
       document.removeEventListener('keydown', close);
     };
   }, [open]);
 
   return (
     <div className="account" ref={root}>
-      <button className="avatar" aria-haspopup="menu" aria-expanded={open} title={user.email} onClick={() => { if (!open) onOpen(); setOpen(!open); }}>
+      <button className="avatar" aria-haspopup="menu" aria-expanded={open} aria-label="Аккаунт" title={user.email} onClick={() => { if (!open) onOpen(); setOpen(!open); }}>
         {initial}
       </button>
       {open && (

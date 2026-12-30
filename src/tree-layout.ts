@@ -62,6 +62,7 @@ export function layoutTree(tree: Tree, selectedId: string | null): { nodes: Node
     return {
       id: person.id,
       type: 'person',
+      ...CARD,
       position: { x: x - CARD.width / 2, y: y - CARD.height / 2 },
       data: { person, selected: person.id === selectedId } satisfies PersonNodeData,
     };
@@ -75,9 +76,23 @@ export function layoutTree(tree: Tree, selectedId: string | null): { nodes: Node
       y = Math.max(...parents.map(node => node.y)) + CARD.height / 2 + 28;
       for (const edge of edges) if (edge.target === key) Object.assign(edge, { pathOptions: { offset: 4, borderRadius: 8 } });
     }
-    nodes.push({ id: key, type: 'union', position: { x: x - UNION / 2, y: y - UNION / 2 }, data: {}, selectable: false, draggable: false });
+    nodes.push({ id: key, type: 'union', width: UNION, height: UNION, position: { x: x - UNION / 2, y: y - UNION / 2 }, data: {}, selectable: false, draggable: false });
   }
   return { nodes, edges };
+}
+
+/** Where a phone opens the tree: the person with the most known ancestors, usually the one whose family it is. */
+export function startPerson(tree: Tree): string | undefined {
+  const parents = new Map<string, string[]>();
+  for (const relation of tree.relations) if (relation.type === 'parent') parents.set(relation.toId, [...(parents.get(relation.toId) ?? []), relation.fromId]);
+  let best: { id: string; count: number } | undefined;
+  for (const person of tree.people) {
+    const seen = new Set<string>([person.id]);
+    const queue = [person.id];
+    while (queue.length) for (const parent of parents.get(queue.pop()!) ?? []) if (!seen.has(parent)) { seen.add(parent); queue.push(parent); }
+    if (!best || seen.size > best.count) best = { id: person.id, count: seen.size };
+  }
+  return best?.id;
 }
 
 export function lifespan(person: Person): string {

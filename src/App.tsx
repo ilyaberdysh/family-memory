@@ -9,11 +9,14 @@ import { CaseView } from './components/CaseView';
 import { SharesView } from './components/SharesView';
 import { Logo } from './components/Logo';
 import { TreeView } from './components/TreeView';
+import { ReportView } from './components/ReportView';
+import { navigateHash } from './back-layer';
 import { useModelStatus } from './model-status';
 import { useSession, type Account } from './session';
 import { useTree } from './tree-state';
+import { usePhone } from './use-phone';
 
-export type Tab = 'agent' | 'tree' | 'album' | 'admin' | 'shares' | 'case';
+export type Tab = 'agent' | 'tree' | 'album' | 'admin' | 'shares' | 'case' | 'report';
 
 const TABS: { id: Tab; label: string; icon: typeof Network }[] = [
   { id: 'agent', label: 'Агент', icon: MessageCircle },
@@ -23,7 +26,7 @@ const TABS: { id: Tab; label: string; icon: typeof Network }[] = [
 
 function tabFromHash(): Tab {
   const hash = window.location.hash.slice(1);
-  return hash === 'admin' || hash === 'shares' || hash === 'case' || TABS.some(tab => tab.id === hash) ? (hash as Tab) : 'agent';
+  return hash === 'admin' || hash === 'shares' || hash === 'case' || hash === 'report' || TABS.some(tab => tab.id === hash) ? (hash as Tab) : 'agent';
 }
 
 export function App() {
@@ -53,6 +56,7 @@ function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
   const [scrolled, setScrolled] = useState(false);
   const [conversationKey, setConversationKey] = useState(0);
   const [hasConversation, setHasConversation] = useState(false);
+  const phone = usePhone();
   const model = useModelStatus();
   const treeApi = useTree();
   const { refresh: refreshTree } = treeApi;
@@ -69,18 +73,18 @@ function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
   }, []);
 
   const go = (next: Tab) => {
-    window.location.hash = next === 'agent' ? '' : next;
+    navigateHash(next === 'agent' ? '' : next);
     setTab(next);
     window.scrollTo({ top: 0 });
   };
 
   const index = Math.max(0, TABS.findIndex(item => item.id === tab));
-  const showAdmin = tab === 'admin' || tab === 'shares' || tab === 'case';
+  const showAdmin = tab === 'admin' || tab === 'shares' || tab === 'case' || tab === 'report';
 
   return (
     <div className="app">
       <header className="header" data-scrolled={scrolled}>
-        <a className="brand" href="#" onClick={event => { event.preventDefault(); go('agent'); }}>
+        <a className="brand" href="#" aria-label="Корни" onClick={event => { event.preventDefault(); go('agent'); }}>
           <Logo />
           <span>Корни</span>
         </a>
@@ -98,7 +102,7 @@ function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
 
         <div className="header-end">
           {tab === 'agent' && hasConversation && (
-            <button className="ghost-button" onClick={() => { clearConversation(userId); setConversationKey(key => key + 1); }} title="Новый разговор">
+            <button className="ghost-button" onClick={() => { if (phone && !confirm('Начать новый разговор? Этот сотрётся, древо останется.')) return; clearConversation(userId); setConversationKey(key => key + 1); }} title="Новый разговор" aria-label="Новый разговор">
               <SquarePen aria-hidden />
               <span className="label">Новый разговор</span>
             </button>
@@ -118,7 +122,8 @@ function Shell({ account, onRefreshAccount, onSignOut }: ShellProps) {
         {tab === 'album' && <AlbumView />}
         {tab === 'admin' && <AdminView />}
         {tab === 'shares' && <SharesView />}
-        {tab === 'case' && <CaseView />}
+        {tab === 'case' && <CaseView onOpenReport={() => go('report')} />}
+        {tab === 'report' && <ReportView onBack={() => go('case')} />}
       </main>
     </div>
   );

@@ -59,7 +59,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ on
         ref={area}
         rows={1}
         value={value}
-        autoFocus={autoFocus}
+        autoFocus={autoFocus && !window.matchMedia('(pointer: coarse)').matches}
+        enterKeyHint="send"
         placeholder={placeholder}
         aria-label="Сообщение агенту"
         onChange={event => setValue(event.target.value)}
