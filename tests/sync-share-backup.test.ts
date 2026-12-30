@@ -7,17 +7,17 @@ import { afterEach, beforeEach, test } from 'node:test';
 import type { ResearchCase, Tree } from '../shared/types.js';
 import { registerUser } from '../server/accounts.js';
 import { groupCase } from '../src/case-view.js';
-import { createBackup, decrypt, encrypt, rotate, signS3, verifyBackup } from '../server/backup.js';
+import { createBackup, decrypt, encrypt, fileSha256, pullBackups, pullableBackupPath, pullableBackups, rotate, signS3, verifyBackup } from '../server/backup.js';
 import { closeDb } from '../server/db.js';
 import { artifactShareable, buildDossier, HIDDEN_NAME, redactTree } from '../server/dossier.js';
 import { emptyResearchCase, getResearchCase } from '../server/research-store.js';
-import { createShare, listShares, revokeShare, rotateShare, shareForToken } from '../server/shares.js';
-import { LOCKED_MESSAGE, importSnapshot, putMedia, syncTokenValid } from '../server/sync.js';
+import { createShare, listShares, revokeShare, rotateShare, shareExposure, shareForToken } from '../server/shares.js';
+import { LOCKED_MESSAGE, backupTokenValid, importSnapshot, putMedia, syncTokenValid } from '../server/sync.js';
 import { deletePerson, getTree } from '../server/tree-store.js';
 import { runInWorkspace, userWorkspaceDir } from '../server/workspace.js';
 
 let dataDir = '';
-const saved = { DATA_DIR: process.env.DATA_DIR, SYNC_TOKEN_SHA256: process.env.SYNC_TOKEN_SHA256 };
+const saved = { DATA_DIR: process.env.DATA_DIR, SYNC_TOKEN_SHA256: process.env.SYNC_TOKEN_SHA256, BACKUP_PULL_TOKEN_SHA256: process.env.BACKUP_PULL_TOKEN_SHA256 };
 beforeEach(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-roots-sync-'));
   process.env.DATA_DIR = dataDir;
@@ -230,6 +230,78 @@ test('backup archives the database and every workspace, verifies by restoring, e
     fs.rmSync(backupDir, { recursive: true, force: true });
   }
   assert.equal(decrypt(encrypt(Buffer.from('abc'), 'pass phrase 1'), 'pass phrase 1').toString(), 'abc');
+});
+
+test('share exposure counts only active links and what they reveal', async () => {
+  const user = await registerUser({ email: 'owner@example.test', password: 'correct horse battery' });
+  assert.deepEqual(shareExposure(user.id), { active: 0, showLiving: 0, includeMedia: 0 });
+  createShare(user.id, {});
+  const full = createShare(user.id, { showLiving: true, includeMedia: true });
+  assert.deepEqual(shareExposure(user.id), { active: 2, showLiving: 1, includeMedia: 1 });
+  revokeShare(user.id, full.link.id);
+  assert.deepEqual(shareExposure(user.id), { active: 1, showLiving: 0, includeMedia: 0 });
+});
+
+test('backup pull token is separate from the sync token and checked by hash', () => {
+  const token = 'p'.repeat(43);
+  process.env.SYNC_TOKEN_SHA256 = createHash('sha256').update(token).digest('hex');
+  delete process.env.BACKUP_PULL_TOKEN_SHA256;
+  assert.equal(backupTokenValid('Bearer ' + token), false);
+  process.env.BACKUP_PULL_TOKEN_SHA256 = createHash('sha256').update(token).digest('hex');
+  assert.equal(backupTokenValid('Bearer ' + token), true);
+  assert.equal(backupTokenValid('Bearer ' + 'q'.repeat(43)), false);
+});
+
+test('backup pull copies only encrypted archives, checks hash and restore, and skips what it has', async () => {
+  const user = await registerUser({ email: 'owner@example.test', password: 'correct horse battery' });
+  const { tree, case: researchCase } = fixture();
+  runInWorkspace(user.id, () => {
+    putMedia(pngName, PNG);
+    importSnapshot({ source: 'os', version: 'v1', baseVersion: null, case: researchCase, tree });
+  });
+  const backupDir = path.join(dataDir, '..', path.basename(dataDir) + '-backups');
+  const dest = path.join(dataDir, '..', path.basename(dataDir) + '-pulled');
+  const passphrase = 'long test passphrase';
+  try {
+    await createBackup({ dataDir, backupDir, now: new Date('2030-06-01T03:00:00Z') });
+    await createBackup({ dataDir, backupDir, passphrase, now: new Date('2030-06-02T03:00:00Z') });
+    assert.deepEqual(pullableBackups(backupDir).map(item => item.name), ['roots-2030-06-02T03-00-00Z.tar.gz.enc']);
+    assert.equal(pullableBackupPath(backupDir, 'roots-2030-06-01T03-00-00Z.tar.gz'), null);
+    assert.equal(pullableBackupPath(backupDir, '../roots-2030-06-02T03-00-00Z.tar.gz.enc'), null);
+
+    let tamper = false;
+    const requests: string[] = [];
+    const fakeServer = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      requests.push(url.pathname);
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer token');
+      if (url.pathname === '/api/backups') return Response.json({ backups: pullableBackups(backupDir) });
+      const file = pullableBackupPath(backupDir, decodeURIComponent(url.pathname.split('/').pop()!));
+      if (!file) return new Response('', { status: 404 });
+      const bytes = fs.readFileSync(file);
+      if (tamper) bytes[bytes.length - 1] ^= 1;
+      return new Response(bytes, { headers: { 'x-content-sha256': fileSha256(file) } });
+    }) as typeof fetch;
+
+    const first = await pullBackups({ url: 'https://roots.example.test/', token: 'token', dest, passphrase, fetchImpl: fakeServer });
+    assert.deepEqual(first.downloaded, ['roots-2030-06-02T03-00-00Z.tar.gz.enc']);
+    assert.deepEqual([first.latest?.users, first.latest?.trees, first.latest?.people, first.latest?.media], [1, 1, 3, 1]);
+
+    requests.length = 0;
+    const again = await pullBackups({ url: 'https://roots.example.test', token: 'token', dest, passphrase, fetchImpl: fakeServer });
+    assert.deepEqual(again.downloaded, []);
+    assert.deepEqual(requests, ['/api/backups']);
+
+    await createBackup({ dataDir, backupDir, passphrase, now: new Date('2030-06-03T03:00:00Z') });
+    tamper = true;
+    await assert.rejects(pullBackups({ url: 'https://roots.example.test', token: 'token', dest, passphrase, fetchImpl: fakeServer }), /повреждённым/);
+    assert.deepEqual(fs.readdirSync(dest), ['roots-2030-06-02T03-00-00Z.tar.gz.enc']);
+    await assert.rejects(pullBackups({ url: 'https://roots.example.test', token: 'token', dest, passphrase: 'wrong passphrase', fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => { tamper = false; return fakeServer(input, init); }) as typeof fetch }));
+    assert.deepEqual(fs.readdirSync(dest), ['roots-2030-06-02T03-00-00Z.tar.gz.enc']);
+  } finally {
+    fs.rmSync(backupDir, { recursive: true, force: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
 });
 
 test('S3 signature matches the AWS Signature Version 4 example', () => {

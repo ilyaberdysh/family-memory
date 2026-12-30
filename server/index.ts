@@ -12,8 +12,9 @@ import { auditEvidence, backfillTreeEvidence, getResearchCase, reconcileResearch
 import { renderResearchReport } from './research-report.js';
 import { deletePerson, getTree, resetTree, undo } from './tree-store.js';
 import { withPersistenceTransaction } from './persistence-transaction.js';
-import { createShare, listShares, revokeShare, rotateShare, shareForToken, type ShareLink } from './shares.js';
-import { LOCKED_MESSAGE, MEDIA_TYPES, SyncError, importSnapshot, isSyncLocked, mediaInventory, mediaPath, putMedia, readOnlyInfo, syncState, syncTokenValid } from './sync.js';
+import { createShare, listShares, revokeShare, rotateShare, shareExposure, shareForToken, type ShareLink } from './shares.js';
+import { fileSha256, pullableBackupPath, pullableBackups } from './backup.js';
+import { LOCKED_MESSAGE, MEDIA_TYPES, SyncError, importSnapshot, backupTokenValid, isSyncLocked, mediaInventory, mediaPath, putMedia, readOnlyInfo, syncState, syncTokenValid } from './sync.js';
 import { checkLimits, globalUsage, limits, priceFor, userUsage } from './usage.js';
 import { runInWorkspace } from './workspace.js';
 
@@ -63,7 +64,7 @@ sync.use((request, response, next) => {
 });
 sync.get('/state', (request, response) => {
   runInWorkspace(request.user!.id, () => {
-    response.json({ state: syncState(), media: mediaInventory() });
+    response.json({ state: syncState(), media: mediaInventory(), account: { email: request.user!.email, createdAt: request.user!.createdAt, lastLoginAt: request.user!.lastLoginAt, shares: shareExposure(request.user!.id) } });
   });
 });
 sync.put('/media/:file', express.raw({ type: () => true, limit: '40mb' }), (request, response) => {
@@ -78,6 +79,35 @@ sync.post('/case', express.json({ limit: '50mb' }), (request, response) => {
   });
 });
 app.use('/api/sync', sync);
+
+/**
+ * Copy of encrypted backups to another machine. Bearer token checked against BACKUP_PULL_TOKEN_SHA256;
+ * without it these routes do not exist. Only .enc archives are listed and served.
+ */
+const backupDirectory = () => path.resolve(process.env.BACKUP_DIR ?? '/backups');
+const backups = express.Router();
+backups.use((request, response, next) => {
+  if (!backupTokenValid(request.get('authorization'))) {
+    if (limited(response, syncFailures.take(request.ip ?? 'unknown'))) return;
+    response.status(404).json({ error: 'Нет такого адреса.' });
+    return;
+  }
+  response.set('Cache-Control', 'no-store');
+  next();
+});
+backups.get('/', (_request, response) => {
+  response.json({ backups: pullableBackups(backupDirectory()) });
+});
+backups.get('/:name', (request, response) => {
+  const file = pullableBackupPath(backupDirectory(), request.params.name as string);
+  if (!file) {
+    response.status(404).json({ error: 'Нет такого бэкапа.' });
+    return;
+  }
+  response.set('X-Content-SHA256', fileSha256(file));
+  response.type('application/octet-stream').sendFile(file);
+});
+app.use('/api/backups', backups);
 
 app.use(express.json({ limit: '2mb' }));
 
