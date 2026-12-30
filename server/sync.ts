@@ -86,7 +86,16 @@ export function canonicalHash(value: unknown): string {
 
 /** Constant-time check of a bearer token against SYNC_TOKEN_SHA256. */
 export function syncTokenValid(authorization: string | undefined): boolean {
-  const expected = process.env.SYNC_TOKEN_SHA256?.trim().toLowerCase();
+  return bearerMatches(authorization, process.env.SYNC_TOKEN_SHA256);
+}
+
+/** Constant-time check of a bearer token against BACKUP_PULL_TOKEN_SHA256. A separate token: it reads every account's encrypted archive. */
+export function backupTokenValid(authorization: string | undefined): boolean {
+  return bearerMatches(authorization, process.env.BACKUP_PULL_TOKEN_SHA256);
+}
+
+function bearerMatches(authorization: string | undefined, expectedHash: string | undefined): boolean {
+  const expected = expectedHash?.trim().toLowerCase();
   if (!expected || !/^[a-f0-9]{64}$/.test(expected)) return false;
   const match = /^Bearer\s+(\S{32,512})$/.exec(authorization ?? '');
   if (!match) return false;

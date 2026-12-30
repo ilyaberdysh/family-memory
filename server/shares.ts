@@ -18,6 +18,12 @@ export function listShares(userId: string): ShareLink[] {
   return (db().prepare('SELECT * FROM share_links WHERE user_id = ? ORDER BY created_at DESC').all(userId) as Row[]).map(toLink);
 }
 
+/** How the account is exposed through links right now: active links, and how many show living relatives or scans. */
+export function shareExposure(userId: string): { active: number; showLiving: number; includeMedia: number } {
+  const row = db().prepare('SELECT COUNT(*) AS active, COALESCE(SUM(show_living), 0) AS showLiving, COALESCE(SUM(include_media), 0) AS includeMedia FROM share_links WHERE user_id = ? AND revoked_at IS NULL').get(userId) as { active: number; showLiving: number; includeMedia: number };
+  return { active: row.active, showLiving: row.showLiving, includeMedia: row.includeMedia };
+}
+
 export function createShare(userId: string, input: { label?: unknown; showLiving?: unknown; includeMedia?: unknown }): { link: ShareLink; token: string } {
   const active = db().prepare('SELECT COUNT(*) AS n FROM share_links WHERE user_id = ? AND revoked_at IS NULL').get(userId) as { n: number };
   if (active.n >= MAX_ACTIVE) throw new Error('Слишком много активных ссылок. Отзовите ненужные.');

@@ -16,6 +16,7 @@ export type Manifest = { createdAt: string; format: 1; files: { path: string; by
 export type VerifyResult = { file: string; createdAt: string; files: number; users: number; trees: number; people: number; media: number };
 
 const MAGIC = Buffer.from('ROOTSBK1');
+const ENCRYPTED = /^roots-\d{4}-\d{2}-\d{2}T[\d-]+Z\.tar\.gz\.enc$/;
 const NAME = /^roots-(\d{4})-(\d{2})-(\d{2})T[\d-]+Z\.tar\.gz(\.enc)?$/;
 const sha256 = (value: Buffer) => createHash('sha256').update(value).digest('hex');
 
@@ -227,4 +228,62 @@ export function s3FromEnv(env = process.env): S3Target | null {
   const { BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY } = env;
   if (!BACKUP_S3_ENDPOINT || !BACKUP_S3_BUCKET || !BACKUP_S3_ACCESS_KEY_ID || !BACKUP_S3_SECRET_ACCESS_KEY) return null;
   return { endpoint: BACKUP_S3_ENDPOINT, bucket: BACKUP_S3_BUCKET, region: env.BACKUP_S3_REGION || 'auto', accessKeyId: BACKUP_S3_ACCESS_KEY_ID, secretAccessKey: BACKUP_S3_SECRET_ACCESS_KEY, prefix: env.BACKUP_S3_PREFIX ?? 'roots/' };
+}
+
+export type PullableBackup = { name: string; bytes: number };
+export type PullResult = { downloaded: string[]; kept: number; removed: string[]; latest: VerifyResult | null };
+
+/** Encrypted archives only: an unencrypted archive never leaves the server. */
+export function pullableBackups(backupDir: string): PullableBackup[] {
+  if (!fs.existsSync(backupDir)) return [];
+  return fs.readdirSync(backupDir).filter(name => ENCRYPTED.test(name)).sort()
+    .map(name => ({ name, bytes: fs.statSync(path.join(backupDir, name)).size }));
+}
+
+export function pullableBackupPath(backupDir: string, name: string): string | null {
+  if (!ENCRYPTED.test(name)) return null;
+  const file = path.join(backupDir, name);
+  return fs.existsSync(file) ? file : null;
+}
+
+export function fileSha256(file: string): string {
+  return sha256(fs.readFileSync(file));
+}
+
+/**
+ * Copies new encrypted archives from a server to a folder on another machine,
+ * checks each by hash and by a full restore into a temp folder, then rotates the folder.
+ */
+export async function pullBackups(options: { url: string; token: string; dest: string; passphrase: string; keepDaily?: number; keepMonthly?: number; fetchImpl?: typeof fetch }): Promise<PullResult> {
+  const get = options.fetchImpl ?? fetch;
+  const base = options.url.replace(/\/$/, '') + '/api/backups';
+  const headers = { authorization: 'Bearer ' + options.token };
+  const listResponse = await get(base, { headers });
+  if (!listResponse.ok) throw new Error('Список бэкапов: ' + listResponse.status);
+  const { backups } = await listResponse.json() as { backups: PullableBackup[] };
+  fs.mkdirSync(options.dest, { recursive: true });
+  const downloaded: string[] = [];
+  for (const item of backups) {
+    if (!ENCRYPTED.test(item.name)) throw new Error('Сервер прислал неожиданное имя: ' + item.name);
+    const file = path.join(options.dest, item.name);
+    if (fs.existsSync(file) && fs.statSync(file).size === item.bytes) continue;
+    const response = await get(base + '/' + encodeURIComponent(item.name), { headers });
+    if (!response.ok) throw new Error('Бэкап ' + item.name + ': ' + response.status);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const expected = response.headers.get('x-content-sha256');
+    if (!expected || sha256(bytes) !== expected || bytes.length !== item.bytes) throw new Error('Бэкап ' + item.name + ' пришёл повреждённым.');
+    const incoming = path.join(options.dest, '.incoming-' + item.name);
+    fs.writeFileSync(incoming, bytes);
+    try {
+      verifyBackup(incoming, options.passphrase);
+    } catch (error) {
+      fs.rmSync(incoming, { force: true });
+      throw error;
+    }
+    fs.renameSync(incoming, file);
+    downloaded.push(item.name);
+  }
+  const removed = rotate(options.dest, options.keepDaily ?? 14, options.keepMonthly ?? 6);
+  const latest = latestBackup(options.dest);
+  return { downloaded, kept: fs.readdirSync(options.dest).filter(name => NAME.test(name)).length, removed, latest: latest ? verifyBackup(latest, options.passphrase) : null };
 }
