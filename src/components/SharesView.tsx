@@ -32,8 +32,12 @@ export function SharesView() {
   };
 
   const copy = async (url: string) => {
-    await navigator.clipboard.writeText(url).catch(() => undefined);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setError('Не получилось скопировать. Нажмите на ссылку, выделите её и скопируйте.');
+    }
   };
 
   return (

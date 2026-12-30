@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
-import { ArrowUpRight, FileText, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpRight, FileText, ScanLine, Trash2, X } from 'lucide-react';
 import { PROVENANCE_LABEL, type Dossier, type EvidenceStatus, type Person } from '../../shared/types';
+import { useBackLayer } from '../back-layer';
+import { usePhone } from '../use-phone';
+import { useSheet } from '../use-sheet';
+import { ScanViewer, type Scan } from './ScanViewer';
 
 type Props = {
   person: Person;
@@ -25,9 +29,22 @@ const CONFLICT = /\[≠\]/;
 export function PersonSheet({ person, loadDossier, onSelect, onClose, onDelete }: Props) {
   const [dossier, setDossier] = useState<Dossier | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sheet = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const phone = usePhone();
+  const { detent, toggle, dismiss } = useSheet(sheet, body, phone, onClose);
+  useBackLayer(true, onClose);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   useEffect(() => {
     let live = true;
+    body.current?.scrollTo({ top: 0 });
+    sheet.current?.scrollTo({ top: 0 });
     setDossier(null);
     setError(null);
     loadDossier(person.id).then(value => { if (live) setDossier(value); }).catch(failure => { if (live) setError((failure as Error).message); });
@@ -35,28 +52,33 @@ export function PersonSheet({ person, loadDossier, onSelect, onClose, onDelete }
   }, [person.id, loadDossier]);
 
   return (
-    <aside className="sheet dossier" aria-label={person.name}>
+    <aside className="sheet dossier" aria-label={person.name} ref={sheet} data-detent={detent}>
+      {phone && <button className="sheet-grip" onClick={toggle} aria-label={detent === 'half' ? 'Развернуть карточку' : 'Свернуть карточку'} />}
       <header className="sheet-head">
         <span className="badge" data-provenance={person.provenance}>{PROVENANCE_LABEL[person.provenance]}</span>
-        <button className="icon-button" onClick={onClose} aria-label="Закрыть"><X aria-hidden /></button>
+        <button className="icon-button" onClick={dismiss} aria-label="Закрыть"><X aria-hidden /></button>
       </header>
       <h2>{dossier?.name ?? person.name}</h2>
+      <div className="sheet-body" ref={body}>
       {error && <p className="sheet-note">{error}</p>}
       {!dossier && !error && <div className="dossier-loading" aria-label="Загружаем"><i /><i /><i /></div>}
-      {dossier && <DossierBody dossier={dossier} onSelect={onSelect} />}
+      {dossier && <DossierBody key={dossier.treePersonId} dossier={dossier} onSelect={onSelect} />}
       {onDelete && (
         <button className="danger-link" onClick={() => { if (confirm('Убрать «' + person.name + '» из древа? Это можно отменить.')) onDelete(); }}>
           <Trash2 aria-hidden />Убрать из древа
         </button>
       )}
+      </div>
     </aside>
   );
 }
 
 function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: string) => void }) {
+  const phone = usePhone();
+  const [scan, setScan] = useState<number | null>(null);
+  const scans = useMemo<Scan[]>(() => dossier.artifacts.flatMap(artifact => (artifact.mediaUrl ? [{ id: artifact.id, title: artifact.sourceTitle, url: artifact.mediaUrl }] : [])), [dossier]);
   if (dossier.redacted) return <p className="sheet-note">Данные живых родственников по этой ссылке скрыты.</p>;
   const variants = dossier.names.filter(name => name !== dossier.name);
-  const scans = dossier.artifacts.filter(artifact => artifact.mediaUrl);
   const open = dossier.tasks.length + dossier.openQuestions.length;
   return (
     <>
@@ -77,14 +99,15 @@ function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: s
 
       {scans.length > 0 && (
         <div className="scan-strip" aria-label="Сканы">
-          {scans.map(artifact => (
-            <a key={artifact.id} className="scan" href={artifact.mediaUrl} target="_blank" rel="noreferrer" title={artifact.sourceTitle}>
-              <img src={artifact.mediaUrl} alt={artifact.sourceTitle} loading="lazy" />
-              <span>{artifact.id}</span>
-            </a>
+          {scans.map((item, index) => (
+            <button key={item.id} className="scan" onClick={() => setScan(index)} title={item.title}>
+              <Thumb scan={item} />
+              <span>{item.id}</span>
+            </button>
           ))}
         </div>
       )}
+      {scan !== null && <ScanViewer scans={scans} index={scan} onIndex={setScan} onClose={() => setScan(null)} />}
 
       {dossier.relations.length > 0 && (
         <Section title="Связи" count={dossier.relations.length}>
@@ -105,7 +128,7 @@ function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: s
       {dossier.claims.length > 0 && (
         <Section title="Утверждения" count={dossier.claims.length}>
           <ul className="dossier-list">
-            {dossier.claims.map(claim => (
+            <Folded items={dossier.claims} fold={phone}>{claim => (
               <li key={claim.id}>
                 <details className="claim">
                   <summary>
@@ -117,7 +140,7 @@ function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: s
                   {claim.nextAction && <p className="muted">Дальше: {claim.nextAction}</p>}
                 </details>
               </li>
-            ))}
+            )}</Folded>
           </ul>
         </Section>
       )}
@@ -125,7 +148,7 @@ function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: s
       {dossier.artifacts.length > 0 && (
         <Section title="Документы и источники" count={dossier.artifacts.length}>
           <ul className="dossier-list">
-            {dossier.artifacts.map(artifact => (
+            <Folded items={dossier.artifacts} fold={phone}>{artifact => (
               <li key={artifact.id} className="artifact">
                 <div className="artifact-title">
                   <FileText aria-hidden />
@@ -139,10 +162,11 @@ function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: s
                   {[artifact.recordDateAsWritten && 'дата записи: ' + artifact.recordDateAsWritten, artifact.placeAsWritten, artifact.capturedAt && 'доступ: ' + artifact.capturedAt].filter(Boolean).join(' · ')}
                 </p>
                 {artifact.summary && <p className="artifact-summary">{artifact.summary}</p>}
+                {artifact.mediaUrl && <button className="artifact-link" onClick={() => setScan(scans.findIndex(item => item.id === artifact.id))}>Посмотреть скан <ScanLine aria-hidden /></button>}
                 {artifact.url && <a className="artifact-link" href={artifact.url} target="_blank" rel="noreferrer">Открыть источник <ArrowUpRight aria-hidden /></a>}
                 {!artifact.url && artifact.sourceUrlOrPath && <p className="artifact-meta">Где: {artifact.sourceUrlOrPath}</p>}
               </li>
-            ))}
+            )}</Folded>
           </ul>
         </Section>
       )}
@@ -186,6 +210,25 @@ function DossierBody({ dossier, onSelect }: { dossier: Dossier; onSelect: (id: s
       )}
     </>
   );
+}
+
+const FOLDED = 4;
+
+/** On a phone a long list starts with a few items, so the next section stays within reach. */
+function Folded<T>({ items, fold, children }: { items: T[]; fold: boolean; children: (item: T) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const short = fold && !open && items.length > FOLDED + 1;
+  return (
+    <>
+      {(short ? items.slice(0, FOLDED) : items).map(children)}
+      {short && <li><button className="show-rest" onClick={() => setOpen(true)}>Показать ещё {items.length - FOLDED}</button></li>}
+    </>
+  );
+}
+
+function Thumb({ scan }: { scan: Scan }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <FileText aria-hidden /> : <img src={scan.url} alt={scan.title} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }
 
 function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {

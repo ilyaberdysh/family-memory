@@ -50,7 +50,7 @@ export function AuthView({ signIn }: { signIn: Session['signIn'] }) {
         )}
         <label className="field">
           <span>Почта</span>
-          <input type="email" value={form.email} onChange={set('email')} autoComplete="email" required autoFocus />
+          <input type="email" value={form.email} onChange={set('email')} autoComplete="email" inputMode="email" autoCapitalize="none" required autoFocus={!window.matchMedia('(pointer: coarse)').matches} />
         </label>
         <label className="field">
           <span>Пароль</span>
