@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, FileText, ScanLine, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, FileText, Network, ScanLine, Trash2, X } from 'lucide-react';
 import { PROVENANCE_LABEL, type Dossier, type EvidenceStatus, type Person } from '../../shared/types';
 import { useBackLayer } from '../back-layer';
 import { usePhone } from '../use-phone';
@@ -11,6 +11,8 @@ type Props = {
   loadDossier: (id: string) => Promise<Dossier>;
   onSelect: (id: string) => void;
   onClose: () => void;
+  /** Rebuilds the tree around this person. Absent when it already is. */
+  onBuildAround?: () => void;
   onDelete?: () => void;
 };
 
@@ -26,7 +28,7 @@ const CONFIDENCE_LABEL: Record<string, string> = { low: 'уверенность 
 const TASK_LABEL: Record<string, string> = { 'question-for-family': 'Спросить семью', 'check-yourself': 'Проверить самому', 'archive-request-draft': 'Запрос в архив' };
 const CONFLICT = /\[≠\]/;
 
-export function PersonSheet({ person, loadDossier, onSelect, onClose, onDelete }: Props) {
+export function PersonSheet({ person, loadDossier, onSelect, onClose, onBuildAround, onDelete }: Props) {
   const [dossier, setDossier] = useState<Dossier | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sheet = useRef<HTMLElement>(null);
@@ -56,6 +58,7 @@ export function PersonSheet({ person, loadDossier, onSelect, onClose, onDelete }
       {phone && <button className="sheet-grip" onClick={toggle} aria-label={detent === 'half' ? 'Развернуть карточку' : 'Свернуть карточку'} />}
       <header className="sheet-head">
         <span className="badge" data-provenance={person.provenance}>{PROVENANCE_LABEL[person.provenance]}</span>
+        {onBuildAround && <button className="ghost-button sheet-around" onClick={onBuildAround}><Network aria-hidden />Древо отсюда</button>}
         <button className="icon-button" onClick={dismiss} aria-label="Закрыть"><X aria-hidden /></button>
       </header>
       <h2>{dossier?.name ?? person.name}</h2>
