@@ -10,3 +10,12 @@ const subscribe = (onChange: () => void) => {
 export function usePhone(): boolean {
   return useSyncExternalStore(subscribe, () => query.matches);
 }
+
+const onResize = (onChange: () => void) => {
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
+};
+
+export function useScreenWidth(): number {
+  return useSyncExternalStore(onResize, () => document.documentElement.clientWidth);
+}
