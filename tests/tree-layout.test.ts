@@ -82,11 +82,42 @@ test('the strip names people by given name only when a patronymic tells which wo
   assert.deepEqual(['Вера (Варвара) Ивановна Примерова', 'Примеров Олег Ильич', 'Олег Примеров', 'Иван, отец Анны Ивановны'].map(short), ['Вера', 'Олег', 'Олег Примеров', 'Иван']);
 });
 
+test('brothers and sisters of the root person stand in the same row, each with their own links', () => {
+  for (const shape of [phoneShape(375), phoneShape(430), WIDE]) for (const rootId of ['me', null]) {
+    const layout = layoutTree(family, { rootId, shape });
+    const at = (id: string) => layout.nodes.find(node => node.id === id)!;
+    assert.equal(at('me').position.y, at('brother').position.y);
+    assert.equal(at('me').height, at('brother').height);
+    const drawn = lines(layout).filter(line => line.ends[1] === 'brother' || line.ends[1] === 'me').map(line => [...line.ends, line.provenance].join(' ')).sort();
+    assert.deepEqual(drawn, ['dad brother hypothesis', 'dad me told', 'mum brother told', 'mum me told']);
+    assert.ok(!chips(layout).some(chip => chip.toggle === 'siblings:me'));
+  }
+});
+
+test('many brothers and sisters leave a few cards in the row and a button with the rest', () => {
+  const tree: Tree = { people: [...family.people, person('wife', { sex: 'female' }), person('child')], relations: [...family.relations, link('spouse', 's1', 'wife'), link('parent', 's1', 'child'), link('parent', 'wife', 'child')] };
+  for (const [shape, near] of [[phoneShape(375), 1], [phoneShape(430), 1], [WIDE, 3]] as const) {
+    const closed = layoutTree(tree, { rootId: 's1', shape });
+    const row = closed.nodes.find(node => node.id === 's1')!.position.y;
+    const beside = (layout: TreeLayout) => layout.nodes.filter(node => /^(s[2-6]|ddm)$/.test(node.id));
+    assert.equal(beside(closed).length, near);
+    assert.ok(beside(closed).every(node => node.position.y === row));
+    assert.ok(chips(closed).some(chip => chip.toggle === 'siblings:s1' && chip.label.includes(String(6 - near))));
+    const open = layoutTree(tree, { rootId: 's1', shape, open: new Set(['siblings:s1']) });
+    assert.equal(beside(open).length, 6);
+    for (const layout of [closed, open]) {
+      assert.deepEqual(overlaps(layout), []);
+      assert.ok(people(layout).includes('wife') && people(layout).includes('child'));
+      if (shape !== WIDE) assert.ok(layout.main.width <= (shape.card.width < 170 ? 375 : 430));
+    }
+  }
+});
+
 test('side branches fold into a button with their number and open as a column', () => {
-  const closed = layoutTree(family, { rootId: 'ddm', shape: phoneShape(430) });
-  assert.deepEqual(chips(closed).map(chip => chip.label), ['ещё 6 братьев', 'ещё 3 потомка']);
+  const closed = layoutTree(family, { rootId: 'dd', shape: phoneShape(430) });
+  assert.deepEqual(chips(closed).map(chip => chip.label), ['ещё 6 братьев', 'ещё 2 потомка']);
   assert.ok(!people(closed).includes('s1'));
-  const open = layoutTree(family, { rootId: 'ddm', shape: phoneShape(430), open: new Set(['siblings:ddm']) });
+  const open = layoutTree(family, { rootId: 'dd', shape: phoneShape(430), open: new Set(['siblings:ddm']) });
   const column = open.nodes.filter(node => /^s\d$/.test(node.id));
   assert.equal(column.length, 6);
   assert.equal(new Set(column.map(node => node.position.x)).size, 1, 'one under another');

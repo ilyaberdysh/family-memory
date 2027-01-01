@@ -686,7 +686,8 @@ button.tool-chip:active { transform: scale(0.97); }
 .person-card[data-provenance="document"] { border: 1.5px solid var(--accent); background: var(--proof); }
 .person-proof { position: absolute; top: -7px; right: 10px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--bg); }
 .person-proof svg { width: 11px; height: 11px; stroke-width: 3.5; }
-.person-card[data-root="true"] { box-shadow: var(--shadow-pop); }
+.person-card[data-root="true"] { border-width: 2px; box-shadow: var(--shadow-pop); }
+.person-card[data-root="true"][data-provenance="told"] { border-color: var(--text-2); }
 .person-card[data-root="true"] strong { font-weight: 700; }
 .person-card[data-selected="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 

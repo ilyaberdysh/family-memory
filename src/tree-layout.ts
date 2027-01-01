@@ -11,6 +11,8 @@ export type Shape = {
   split: number;
   /** Generations of ancestors shown before «ещё N предков». */
   depth: number;
+  /** Brothers and sisters of the root person shown in the same row. The rest wait behind a button. */
+  beside: number;
 };
 
 export type PersonNodeData = { person: Person; selected: boolean; compact: boolean; root: boolean; /** Who this is to the root person. */ kin?: string; faded?: boolean; /** Only the given name, large: the tree is small while a long way is on the screen. */ brief?: boolean };
@@ -39,7 +41,7 @@ type Options = {
   open?: ReadonlySet<string>;
 };
 
-export const WIDE: Shape = { card: { width: 200, height: 78 }, compact: 62, split: 2, depth: 6 };
+export const WIDE: Shape = { card: { width: 200, height: 78 }, compact: 62, split: 2, depth: 6, beside: 3 };
 const INDENT = 12;
 const TRUNK = 5;
 const GAP = 8;
@@ -50,6 +52,8 @@ const TIE = 14;
 const GUTTER = 14;
 /** From a couple down to whatever stands above their child. */
 const JOIN = 24;
+/** The line of a couple splits here between several children. */
+const FORK = 22;
 const SIDE = 30;
 const ANCHOR = 16;
 const LANES = 20;
@@ -57,7 +61,7 @@ const LANES = 20;
 /** Couples stand side by side, so two cards and two gutters must fit the screen at full size. A narrow card needs a third line for the name. */
 export function phoneShape(screenWidth: number): Shape {
   const width = Math.min(200, Math.floor((Math.max(320, screenWidth) - 28 - TIE - 2 * GUTTER) / 2));
-  return { card: { width, height: width < 170 ? 88 : 74 }, compact: 64, split: 0, depth: 3 };
+  return { card: { width, height: width < 170 ? 88 : 74 }, compact: 64, split: 0, depth: 3, beside: 1 };
 }
 
 type Kin = { id: string; provenance: Provenance };
@@ -169,8 +173,13 @@ function trace(points: Point[], dx: number, dy: number): string {
   }).join('');
 }
 
+/** A brother, sister or their button in the row of the root person: where the line from the parents comes down. */
+type Beside = { key: string; x: number; top: number; kind: LineKind; from: Map<string, Provenance> };
+
 class Drawing {
   readonly placed = new Set<string>();
+  private rootId = '';
+  private beside: Beside[] = [];
 
   constructor(
     private readonly family: Family,
@@ -195,14 +204,14 @@ class Drawing {
   }
 
   /** Brothers and sisters: a button with their number, or a column of small cards under it. */
-  private siblings(id: string, width: number): { piece: Piece; provenance: Provenance } | null {
-    const siblings = siblingsOf(this.family, id);
+  private siblings(id: string, width: number, rest?: Kin[]): { piece: Piece; provenance: Provenance } | null {
+    const siblings = rest ?? siblingsOf(this.family, id);
     if (!siblings.length || (this.everything && siblings.every(item => this.shown.has(item.id) || this.placed.has(item.id)))) return null;
     const piece = empty();
     const open = this.everything || this.open.has('siblings:' + id);
     const word = siblingWord(this.family, siblings);
     const title = word[2] === 'братьев' ? 'Братья' : word[2] === 'сестёр' ? 'Сёстры' : 'Братья и сёстры';
-    put(piece, this.chip('siblings:' + id, open ? `${title} · ${siblings.length}` : `ещё ${plural(siblings.length, word)}`, 0, 0, width, open));
+    put(piece, this.chip('siblings:' + id, open && !rest ? `${title} · ${siblings.length}` : `ещё ${plural(siblings.length, word)}`, 0, 0, width, open));
     if (open) {
       siblings.forEach((sibling, index) => {
         const y = CHIP + GAP + index * (this.shape.compact + 6);
@@ -228,6 +237,7 @@ class Drawing {
     const parents = this.family.parents.get(id) ?? [];
     if (!this.everything) return parents;
     const missing = (other: string) => !this.shown.has(other);
+    if (id === this.rootId && this.beside.length) return parents;
     return [...reach(id, this.family.parents)].some(other => missing(other) || siblingsOf(this.family, other).some(item => missing(item.id))) ? parents : [];
   }
 
@@ -253,9 +263,18 @@ class Drawing {
     return { top, climb: parents.length > 0 };
   }
 
-  private tie(piece: Piece, a: string, b: string, from: Point, to: Point) {
+  /** From a parent of the root person to each of their children in the row, every line with its own status. */
+  private descend(piece: Piece, parentId: string, from: Point, bar: number, middle: number) {
+    const fork = bar + FORK;
+    for (const { key, x, top, kind, from: links } of this.beside) {
+      const provenance = links.get(parentId);
+      if (provenance) piece.lines.push({ provenance, kind, ends: kind === 'side' ? [key, parentId] : [parentId, key], points: [from, [from[0], bar], [middle, bar], [middle, fork], [x, fork], [x, top]] });
+    }
+  }
+
+  private tie(piece: Piece, a: string, b: string, points: Point[]) {
     const provenance = this.family.partners.get(a)?.find(item => item.id === b)?.provenance;
-    if (provenance) piece.lines.push({ provenance, kind: 'tie', ends: [a, b], points: [from, to] });
+    if (provenance) piece.lines.push({ provenance, kind: 'tie', ends: [a, b], points });
   }
 
   /** The background of everybody on the father's or the mother's side. */
@@ -278,7 +297,8 @@ class Drawing {
     const { width, height } = this.shape.card;
     const parents = this.parentsOf(childId);
     if (!parents.length) return floor;
-    const row = floor - JOIN - height;
+    const family = childId === this.rootId && this.beside.length > 0;
+    const row = floor - JOIN - (family ? FORK : 0) - height;
     const fresh = parents.map(parent => !this.placed.has(parent.id));
     const at = (index: number) => left + index * (width + TIE);
     parents.forEach((parent, index) => {
@@ -288,8 +308,9 @@ class Drawing {
       const end: Point[] = way
         ? [[way.gutter, bar], [way.gutter, way.turn], [child.anchor, way.turn], [child.anchor, child.top]]
         : [[child.anchor, bar], [child.anchor, child.top]];
-      piece.lines.push({ provenance: parent.provenance, kind: 'direct', ends: [parent.id, childId], points: [...start, ...end] });
-      if (index) this.tie(piece, parents[index - 1].id, parent.id, [at(index) - TIE, row + height / 2], [at(index), row + height / 2]);
+      if (family) this.descend(piece, parent.id, start[0], bar, left + (parents.length * (width + TIE) - TIE) / 2);
+      else piece.lines.push({ provenance: parent.provenance, kind: 'direct', ends: [parent.id, childId], points: [...start, ...end] });
+      if (index) this.tie(piece, parents[index - 1].id, parent.id, [[at(index) - TIE, row + height / 2], [at(index), row + height / 2]]);
     });
     const above = parents.map((parent, index) => {
       if (!fresh[index]) return { id: parent.id, anchor: 0, top: row, climb: false, unfold };
@@ -336,13 +357,15 @@ class Drawing {
     const starts: number[] = [];
     pieces.reduce((x, item) => { starts.push(x - item.box.left); return x + item.box.right - item.box.left + LANES; }, 0);
     const centre = pieces.length ? (starts[0] + starts[starts.length - 1]) / 2 : 0;
-    const row = floor - JOIN - height;
+    const family = childId === this.rootId && this.beside.length > 0;
+    const row = floor - JOIN - (family ? FORK : 0) - height;
     pieces.forEach((item, index) => {
       const x = starts[index] - centre;
       join(piece, item, x, row);
       const bar = row + height + 11;
-      piece.lines.push({ provenance: parents[index].provenance, kind: 'direct', ends: [parents[index].id, childId], points: [[x + middle, row + height], [x + middle, bar], [middle, bar], [middle, 0]] });
-      if (index) this.tie(piece, parents[index - 1].id, parents[index].id, [starts[index - 1] - centre + width, row + height / 2], [x, row + height / 2]);
+      if (family) this.descend(piece, parents[index].id, [x + middle, row + height], bar, middle);
+      else piece.lines.push({ provenance: parents[index].provenance, kind: 'direct', ends: [parents[index].id, childId], points: [[x + middle, row + height], [x + middle, bar], [middle, bar], [middle, 0]] });
+      if (index) this.tie(piece, parents[index - 1].id, parents[index].id, [[starts[index - 1] - centre + width, row + height / 2], [x, row + height / 2]]);
     });
   }
 
@@ -373,25 +396,63 @@ class Drawing {
     return top;
   }
 
-  /** Ancestors above, the couple in the middle, children below. */
+  /**
+   * The brothers and sisters of the root person in the same row, the rest under a button next to them. On a wide
+   * screen they stand on the left when a husband or wife takes the right. Returns how far down the right side goes.
+   */
+  private row(piece: Piece, id: string, married: boolean): number {
+    const { width, height } = this.shape.card;
+    const siblings = siblingsOf(this.family, id).filter(item => !this.everything || !this.shown.has(item.id));
+    if (!siblings.length) return 0;
+    const phone = this.shape.split === 0;
+    const side = married && !phone ? -1 : 1;
+    const at = (index: number) => side * (index + 1) * (width + TIE);
+    const linksOf = (list: Kin[]) => new Map((this.family.parents.get(id) ?? []).flatMap((parent): [string, Provenance][] => {
+      const links = list.flatMap(item => (this.family.parents.get(item.id) ?? []).filter(link => link.id === parent.id).map(link => link.provenance));
+      return links.length ? [[parent.id, weakest(links)]] : [];
+    }));
+    this.beside.push({ key: id, x: width / 2, top: 0, kind: 'direct', from: new Map((this.family.parents.get(id) ?? []).map(parent => [parent.id, parent.provenance])) });
+    const near = siblings.slice(0, this.shape.beside);
+    near.forEach((sibling, index) => {
+      put(piece, this.card(sibling.id, at(index), 0));
+      this.beside.push({ key: sibling.id, x: at(index) + width / 2, top: 0, kind: 'direct', from: linksOf([sibling]) });
+    });
+    const rest = siblings.slice(near.length);
+    const button = rest.length ? this.siblings(id, width, rest) : null;
+    if (!button) return height;
+    // A phone has one place beside the root person, so the button goes right under that card.
+    const x = phone ? at(0) : at(near.length);
+    const y = phone ? height + GAP : (height - CHIP) / 2;
+    join(piece, button.piece, x, y);
+    if (phone) piece.lines.push({ provenance: button.provenance, kind: 'side', ends: ['siblings:' + id, near[0].id], points: [[x + TRUNK, height], [x + TRUNK, y]] });
+    else this.beside.push({ key: 'siblings:' + id, x: x + width / 2, top: y, kind: 'side', from: linksOf(rest) });
+    return y + button.piece.box.bottom;
+  }
+
+  /** Ancestors above, the root person with brothers and sisters in the middle, children below. */
   around(id: string): Piece {
     const { width, height } = this.shape.card;
     const piece = empty();
+    this.rootId = id;
     put(piece, this.card(id, 0, 0, { root: true }));
     const partners = this.family.partners.get(id) ?? [];
-    // On a phone a partner needs the right half, so the ancestors start at the left edge.
-    const aside = this.shape.split === 0 && partners.length > 0;
-    const anchor = aside ? ANCHOR : width / 2;
-    const { top, climb } = this.folded(piece, id, anchor, 0, 0, false);
-    if (climb && aside) this.couple(piece, id, { anchor, top: 0 }, 0, top, 0);
-    else if (climb) this.above(piece, id, top, 0);
+    const phone = this.shape.split === 0;
+    const low = this.row(piece, id, partners.length > 0);
+    // On a phone the right half belongs to a brother, sister or partner, so the ancestors start at the left edge.
+    const aside = phone && (low > 0 || partners.length > 0);
+    if (this.parentsOf(id).length) {
+      if (aside) this.couple(piece, id, { anchor: ANCHOR, top: 0 }, 0, 0, 0);
+      else this.above(piece, id, 0, 0);
+    }
+    const first = phone && low ? low + GAP : 0;
     partners.forEach((partner, index) => {
       const x = width + TIE;
-      const y = index * (height + GAP);
+      const y = first + index * (height + GAP);
       put(piece, this.card(partner.id, x, y));
-      this.tie(piece, id, partner.id, [index ? width - 8 : width, index ? height : height / 2], [x, y + height / 2]);
+      const drop = width - 14;
+      this.tie(piece, id, partner.id, y ? [[drop, height], [drop, y + height / 2], [x, y + height / 2]] : [[width, height / 2], [x, height / 2]]);
     });
-    this.younger(piece, id, 0, 0, 0, Math.max(1, partners.length) * (height + GAP));
+    this.younger(piece, id, 0, 0, 0, Math.max(height, partners.length ? 0 : low, first + partners.length * (height + GAP) - GAP) + GAP);
     return piece;
   }
 }
