@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Person, Provenance, Relation, Tree } from '../shared/types.js';
-import { WIDE, cardName, layoutTree, phoneShape, type ChipNodeData, type LinesNodeData, type PersonNodeData, type TreeLayout } from '../src/tree-layout.js';
+import { WIDE, cardName, kinship, layoutTree, lineage, opening, phoneShape, shortName, type ChipNodeData, type LinesNodeData, type PersonNodeData, type TreeLayout } from '../src/tree-layout.js';
 
 const person = (id: string, extra: Partial<Person> = {}): Person => ({ id, name: `Тест ${id}`, provenance: 'told', createdAt: '2030-01-01T00:00:00Z', ...extra });
 const link = (type: Relation['type'], fromId: string, toId: string, provenance: Provenance = 'told'): Relation => ({ id: `${type}-${fromId}-${toId}`, type, fromId, toId, provenance });
@@ -35,6 +35,51 @@ test('the default phone tree fits the width of the screen at full size', () => {
     assert.ok(layout.main.height > layout.main.width, 'it grows in height');
     assert.deepEqual(overlaps(layout), []);
   }
+});
+
+test('parents stand side by side above their child, and both sides are named', () => {
+  for (const shape of [phoneShape(375), phoneShape(430), WIDE]) {
+    const layout = layoutTree(family, { rootId: 'me', shape });
+    const at = (id: string) => layout.nodes.find(node => node.id === id)!.position;
+    for (const [child, father, mother] of [['me', 'dad', 'mum'], ['dad', 'dd', 'dm'], ['mum', 'md', 'mm'], ['dd', 'ddd', 'ddm']]) {
+      assert.equal(at(father).y, at(mother).y, 'one row');
+      assert.ok(at(father).x < at(mother).x && at(father).y < at(child).y);
+    }
+    const data = layout.nodes.find(node => node.type === 'lines')!.data as LinesNodeData;
+    assert.deepEqual(data.sides.map(side => side.title).sort(), ['Мамина линия', 'Папина линия']);
+  }
+});
+
+test('kinship comes from links alone and stays silent when they do not tell', () => {
+  const tree: Tree = {
+    people: [...family.people, person('unclear'), person('uncle', { sex: 'male' }), person('inlaw', { sex: 'female' })],
+    relations: [...family.relations, link('parent', 'unclear', 'mm'), link('parent', 'dd', 'uncle'), link('spouse', 'uncle', 'inlaw')],
+  };
+  const words = kinship(tree, 'me');
+  assert.deepEqual(['dad', 'mm', 'ddm', 'old', 's1', 'brother', 'uncle'].map(id => words.get(id)), ['папа', 'бабушка', 'прабабушка', 'прапрадедушка', 'двоюродный прадедушка', 'брат', 'дядя']);
+  for (const id of ['me', 'unclear', 'inlaw', 'far']) assert.equal(words.get(id), undefined, id);
+});
+
+test('the way to the root follows parent links and keeps the status of each', () => {
+  const tree: Tree = { ...family, relations: family.relations.map(item => (item.id === 'parent-ddd-dd' ? { ...item, provenance: 'hypothesis' } : item)) };
+  const drawn = lines(layoutTree(tree, { rootId: 'me', shape: phoneShape(430) }));
+  assert.deepEqual(lineage(drawn, 'ddd', 'me'), ['ddd', 'dd', 'dad', 'me']);
+  const status = (a: string, b: string) => drawn.find(line => line.ends[0] === a && line.ends[1] === b)!.provenance;
+  assert.deepEqual([status('ddd', 'dd'), status('ddm', 'dd'), status('dd', 'dad')], ['hypothesis', 'told', 'told']);
+  assert.equal(lineage(drawn, 'far', 'me'), null);
+});
+
+test('someone behind a button is found by opening it, in the same tree', () => {
+  const options = { rootId: 'me', shape: { ...phoneShape(430), depth: 1 } };
+  assert.ok(opening(family, options, 'old')!.has('older:dad'));
+  const open = opening(family, options, 's3')!;
+  assert.ok(people(layoutTree(family, { ...options, open })).includes('s3'), 'a button behind a button');
+  assert.equal(opening(family, options, 'far'), null);
+});
+
+test('the strip names people by given name only when a patronymic tells which word it is', () => {
+  const short = (name: string) => shortName(person('x', { name }));
+  assert.deepEqual(['Вера (Варвара) Ивановна Примерова', 'Примеров Олег Ильич', 'Олег Примеров', 'Иван, отец Анны Ивановны'].map(short), ['Вера', 'Олег', 'Олег Примеров', 'Иван']);
 });
 
 test('side branches fold into a button with their number and open as a column', () => {

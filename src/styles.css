@@ -16,6 +16,8 @@
   --accent-soft: rgba(180, 83, 42, 0.1);
   /* Tree: links and frames of what is known by word of mouth, and the fill of a confirmed card. */
   --line: #b5b3ad;
+  --kin: #85837c;
+  --side: rgba(40, 36, 24, 0.045);
   --proof: #fbeee7;
   --chip: #ecebe7;
   --ok: #2f7a55;
@@ -52,6 +54,8 @@
     --accent: #e08458;
     --accent-soft: rgba(224, 132, 88, 0.14);
     --line: #62615d;
+    --kin: #8f8e88;
+    --side: rgba(255, 250, 235, 0.045);
     --proof: #35231a;
     --chip: #2a2a28;
     --ok: #5cb88a;
@@ -669,11 +673,13 @@ button.tool-chip:active { transform: scale(0.97); }
   transition: box-shadow 160ms ease;
 }
 .person-card:hover { box-shadow: var(--shadow-pop); }
-.person-card strong { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+.person-card strong { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
 .person-card small { flex: none; color: var(--text-2); font-size: 12px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .person-card[data-compact="true"] { padding: 3px 10px; border-radius: 11px; }
 .person-card[data-compact="true"] strong { font-size: 12px; font-weight: 500; line-height: 1.15; }
-.person-card[data-lines="3"] strong { -webkit-line-clamp: 3; }
+.person-card small.person-kin { color: var(--text); }
+.person-card small[data-single="true"] { letter-spacing: -0.03em; }
+.person-card[data-provenance="hypothesis"] small.person-kin { color: var(--text-2); }
 .person-card[data-compact="true"] small { font-size: 11.5px; line-height: 1.1; }
 .person-card[data-provenance="hypothesis"] { border: 1.5px dashed var(--line); background: var(--bg); }
 .person-card[data-provenance="hypothesis"] strong { color: var(--text-2); font-weight: 500; }
@@ -707,9 +713,35 @@ button.tree-chip:active { transform: scale(0.97); }
 .tree-title { color: var(--text-2); font: 600 15px/24px var(--font-display); letter-spacing: -0.01em; white-space: nowrap; }
 
 .tree-lines { display: block; overflow: visible; }
-.tree-lines path { fill: none; stroke: var(--line); stroke-width: 1.5; }
-.tree-lines path[data-provenance="hypothesis"] { stroke-dasharray: 4 4; }
-.tree-lines path[data-provenance="document"] { stroke: var(--accent); stroke-width: 2; }
+/* From parent to child the line is heavy, to brothers, sisters and buttons it is thin. Dashes are always a guess, accent is always a document. */
+.tree-lines path { fill: none; stroke: var(--line); stroke-width: 1.25; }
+.tree-lines path[data-kind="direct"], .tree-lines path[data-kind="tie"] { stroke: var(--kin); stroke-width: 2.5; }
+.tree-lines path[data-provenance="hypothesis"] { stroke-dasharray: 5 4; }
+.tree-lines path[data-provenance="document"] { stroke: var(--accent); }
+.tree-lines g[data-faded="true"] { opacity: 0.3; }
+.tree-lines path.path-under { stroke: var(--bg); stroke-width: 8; }
+.tree-lines path.path-on { stroke: var(--ink); stroke-width: 4; }
+.tree-lines path.path-on[data-provenance="hypothesis"] { stroke-dasharray: 8 5; }
+.tree-lines path.path-on[data-provenance="document"] { stroke: var(--accent); }
+.tree-side rect { fill: var(--side); }
+.tree-side text { fill: var(--text-2); font: 600 14px var(--font-display); letter-spacing: -0.01em; }
+.person-card, .tree-chip { transition: opacity 200ms ease, box-shadow 160ms ease; }
+.person-card[data-faded="true"], .tree-chip[data-faded="true"] { opacity: 0.38; }
+
+/* The chosen person and the way to the root, under the tree so that it covers nothing. */
+.path-strip { position: absolute; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 6; padding: 10px 6px 12px 14px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--hairline); }
+.canvas:has(.path-strip) .person-search { display: none; }
+.path-strip header { display: flex; align-items: center; gap: 2px; }
+.path-strip header div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.path-strip strong { font: 600 15.5px/1.2 var(--font-display); letter-spacing: -0.015em; }
+.path-strip small { color: var(--text-2); font-size: 13px; line-height: 1.3; }
+.path-strip .icon-button { width: 44px; height: 44px; }
+.sheet-kin { margin: -12px 0 16px; color: var(--text-2); font-size: 14px; }
+.path-open { flex: none; height: 44px; padding: 0 8px; border: 0; background: none; color: var(--text); font-size: 14.5px; font-weight: 600; }
+.path-strip ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+.path-strip li { display: inline-flex; align-items: center; white-space: nowrap; }
+.path-strip li i { width: 14px; height: 2.5px; margin: 0 5px; background: var(--ink); }
+.path-strip li i[data-guess="true"] { background: linear-gradient(90deg, var(--ink) 36%, transparent 36% 64%, var(--ink) 64%); }
 
 .tree-toolbar {
   position: absolute;
@@ -1302,7 +1334,8 @@ button.case-scan { padding: 0; border: 0; background: none; color: var(--accent)
   .react-flow__attribution { top: 50px; }
   .person-card { padding: 3px 9px; gap: 1px; border-radius: 12px; }
   .person-card:not([data-compact="true"]) strong { font-size: 13px; line-height: 1.15; letter-spacing: -0.015em; }
-  .tree-chip { font-size: 12px; padding: 0 6px 0 10px; }
+  .tree-chip { font-size: 12px; gap: 2px; padding: 0 5px 0 9px; letter-spacing: -0.02em; }
+  .canvas .person-card[data-brief="true"] strong { font-size: 22px; line-height: 1.1; }
   .sheet-around { height: 44px; margin-left: auto; padding: 0 12px; font-size: 14px; color: var(--text); }
   .tree-zoom { top: auto; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); flex-direction: column; align-items: flex-end; }
   .tree-zoom button { height: 44px; }
@@ -1457,6 +1490,9 @@ button.case-scan { padding: 0; border: 0; background: none; color: var(--accent)
   .tree-chip { padding: 0 8px; font-size: 11.5px; letter-spacing: -0.02em; }
   .tree-chip svg { display: none; }
   .legend span { padding: 4px; gap: 4px; font-size: 11.5px; }
+  .person-card small { letter-spacing: -0.03em; }
+  .path-strip ol { font-size: 13px; letter-spacing: -0.01em; }
+  .path-strip li i { width: 12px; margin: 0 4px; }
   .tree-zoom button { padding: 0 12px; font-size: 13px; }
 }
 @media (max-width: 640px) and (prefers-color-scheme: dark) {

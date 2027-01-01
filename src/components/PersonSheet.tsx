@@ -8,6 +8,8 @@ import { ScanViewer, type Scan } from './ScanViewer';
 
 type Props = {
   person: Person;
+  /** Who this is to the person in the centre of the tree. */
+  kin?: string;
   loadDossier: (id: string) => Promise<Dossier>;
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -28,7 +30,7 @@ const CONFIDENCE_LABEL: Record<string, string> = { low: 'уверенность 
 const TASK_LABEL: Record<string, string> = { 'question-for-family': 'Спросить семью', 'check-yourself': 'Проверить самому', 'archive-request-draft': 'Запрос в архив' };
 const CONFLICT = /\[≠\]/;
 
-export function PersonSheet({ person, loadDossier, onSelect, onClose, onBuildAround, onDelete }: Props) {
+export function PersonSheet({ person, kin, loadDossier, onSelect, onClose, onBuildAround, onDelete }: Props) {
   const [dossier, setDossier] = useState<Dossier | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sheet = useRef<HTMLElement>(null);
@@ -62,6 +64,7 @@ export function PersonSheet({ person, loadDossier, onSelect, onClose, onBuildAro
         <button className="icon-button" onClick={dismiss} aria-label="Закрыть"><X aria-hidden /></button>
       </header>
       <h2>{dossier?.name ?? person.name}</h2>
+      {kin && <p className="sheet-kin">{kin}</p>}
       <div className="sheet-body" ref={body}>
       {error && <p className="sheet-note">{error}</p>}
       {!dossier && !error && <div className="dossier-loading" aria-label="Загружаем"><i /><i /><i /></div>}
